@@ -1,0 +1,1400 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Générateur CRO & Consentement - Calmette Hospital</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            darkMode: 'class'
+        }
+    </script>
+    <!-- Google Fonts: Inter & Noto Sans Khmer -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+Khmer:wght@400;600;700&display=swap" rel="stylesheet">
+    <!-- FontAwesome for clean medical/UI icons -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <style>
+        body {
+            font-family: 'Inter', 'Noto Sans Khmer', sans-serif;
+            transition: background-color 0.25s ease, color 0.25s ease;
+        }
+        
+        /* Night Mode: Deep OLED / Low-Glare Warm-Dark Workspace */
+        html.night-theme body {
+            background-color: #030712 !important;
+            color: #d1d5db !important;
+        }
+        html.night-theme .theme-surface {
+            background-color: #0b0f19 !important;
+            border-color: #1f2937 !important;
+        }
+        html.night-theme .theme-input {
+            background-color: #030712 !important;
+            border-color: #374151 !important;
+            color: #e5e7eb !important;
+        }
+        html.night-theme .a4-paper {
+            filter: brightness(0.92) contrast(1.03);
+        }
+
+        /* A4 Paper Simulation on Screen (Always remains crisp white for true print accuracy) */
+        .a4-paper {
+            width: 210mm;
+            min-height: 297mm;
+            padding: 12mm 15mm;
+            margin: 0 auto;
+            background: white;
+            box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.2), 0 8px 10px -6px rgba(0, 0, 0, 0.15);
+            color: #000;
+            font-size: 11px;
+            line-height: 1.35;
+            transition: filter 0.25s ease;
+        }
+
+        /* Official Medical Form Table Styling */
+        .cro-table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-bottom: 6px;
+        }
+        .cro-table td, .cro-table th {
+            border: 1px solid #000;
+            padding: 4px 6px;
+            vertical-align: top;
+        }
+        .cro-label {
+            font-weight: 700;
+            background-color: #f8fafc;
+            white-space: nowrap;
+        }
+
+        /* Print Media Queries: Hides UI and prints ONLY the active A4 document cleanly */
+        @media print {
+            @page {
+                size: A4 portrait;
+                margin: 8mm;
+            }
+            body {
+                background: white !important;
+                margin: 0;
+                padding: 0;
+            }
+            .no-print {
+                display: none !important;
+            }
+            .print-container {
+                width: 100% !important;
+                padding: 0 !important;
+                margin: 0 !important;
+                display: block !important;
+            }
+            .a4-paper {
+                width: 100% !important;
+                min-height: auto !important;
+                padding: 0 !important;
+                margin: 0 !important;
+                box-shadow: none !important;
+                filter: none !important;
+            }
+            .cro-label {
+                background-color: #f1f5f9 !important;
+                -webkit-print-color-adjust: exact;
+                print-color-adjust: exact;
+            }
+        }
+    </style>
+</head>
+<body class="bg-slate-900 text-slate-100">
+
+    <!-- Top Navigation Bar (Hidden on Print) -->
+    <nav class="no-print theme-surface bg-slate-950 border-b border-slate-800 text-white px-4 py-3 shadow-md sticky top-0 z-50">
+        <div class="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-3">
+            <div class="flex items-center space-x-3">
+                <div class="bg-red-600 text-white font-bold px-2.5 py-1 rounded text-sm">CALMETTE</div>
+                <h1 class="font-semibold text-base sm:text-lg tracking-tight">Surgical Report & Consent Generator</h1>
+            </div>
+            
+            <div class="flex flex-wrap items-center gap-2">
+                <!-- Sync Templates & Staff from Google Sheet -->
+                <button onclick="syncFromGoogleSheet(true)" id="btnSyncSheet" class="bg-slate-800 hover:bg-slate-700 text-emerald-300 border border-slate-700 px-3 py-1.5 rounded-lg text-xs sm:text-sm font-medium flex items-center gap-1.5 transition" title="Pull latest procedures & staff from Google Sheet">
+                    <i class="fa-solid fa-rotate"></i>
+                    <span>Sync Data</span>
+                </button>
+
+                <!-- Save to Google Sheet Button -->
+                <button onclick="saveToGoogleSheet()" id="btnSaveSheet" class="bg-emerald-600 hover:bg-emerald-500 text-white px-3 py-1.5 rounded-lg text-xs sm:text-sm font-medium flex items-center gap-1.5 transition">
+                    <i class="fa-solid fa-cloud-arrow-up"></i>
+                    <span>Save to Sheet</span>
+                </button>
+
+                <!-- Dark / Night Theme Switcher -->
+                <div class="flex items-center bg-slate-800/90 border border-slate-700 rounded-lg p-0.5 text-xs font-medium">
+                    <button id="btnThemeDark" onclick="setTheme('dark')" class="px-2.5 py-1 rounded-md bg-blue-600 text-white shadow-sm flex items-center gap-1.5 transition">
+                        <i class="fa-solid fa-circle-half-stroke"></i>
+                        <span>Dark</span>
+                    </button>
+                    <button id="btnThemeNight" onclick="setTheme('night')" class="px-2.5 py-1 rounded-md text-slate-400 hover:text-white flex items-center gap-1.5 transition">
+                        <i class="fa-solid fa-moon"></i>
+                        <span>Night</span>
+                    </button>
+                </div>
+
+                <!-- Print Button -->
+                <button onclick="window.print()" class="bg-blue-600 hover:bg-blue-500 text-white px-4 py-1.5 rounded-lg text-xs sm:text-sm font-semibold flex items-center gap-2 shadow transition">
+                    <i class="fa-solid fa-print"></i>
+                    <span>Print A4</span>
+                </button>
+            </div>
+        </div>
+    </nav>
+
+    <!-- Notification Toast (Replaces alert) -->
+    <div id="toast" class="no-print fixed bottom-5 right-5 z-50 transform transition-all duration-300 translate-y-20 opacity-0 pointer-events-none">
+        <div id="toastContent" class="bg-slate-950 text-white px-4 py-3 rounded-xl shadow-xl flex items-center gap-3 text-sm font-medium border border-slate-700">
+            <i id="toastIcon" class="fa-solid fa-circle-info text-blue-400"></i>
+            <span id="toastMessage">Message</span>
+        </div>
+    </div>
+
+    <!-- Loading Overlay Box when Pulling from Google Sheet -->
+    <div id="sheetLoadingBox" class="no-print fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-50 hidden items-center justify-center p-4">
+        <div class="theme-surface bg-slate-800 border border-slate-700 rounded-2xl px-6 py-5 shadow-2xl flex items-center gap-4 max-w-sm w-full">
+            <div class="w-8 h-8 rounded-full border-2 border-emerald-400 border-t-transparent animate-spin shrink-0"></div>
+            <div>
+                <div class="text-sm font-bold text-white">Pulling from Google Sheet</div>
+                <div id="sheetLoadingSubtext" class="text-xs text-slate-400 mt-0.5">Syncing procedure templates &amp; staff...</div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Main Split Workspace -->
+    <div class="max-w-7xl mx-auto p-4 grid grid-cols-1 lg:grid-cols-12 gap-6">
+        
+        <!-- LEFT PANEL: Data Entry Form (Hidden on Print) -->
+        <div class="no-print lg:col-span-5 space-y-4">
+            
+            <!-- Template Quick-Loader (Data-Driven Procedures) -->
+            <div class="theme-surface bg-slate-800 p-4 rounded-xl shadow-sm border border-slate-700">
+                <div class="flex items-center justify-between mb-2">
+                    <label class="text-xs font-bold uppercase tracking-wider text-blue-400 flex items-center gap-1.5">
+                        <i class="fa-solid fa-wand-magic-sparkles"></i> Procedure Template (Data-Driven)
+                    </label>
+                    <button type="button" onclick="openProcedureManager()" class="text-xs bg-slate-700 hover:bg-slate-600 text-blue-300 px-2 py-1 rounded font-semibold flex items-center gap-1 transition">
+                        <i class="fa-solid fa-gear"></i> Manage Procedures
+                    </button>
+                </div>
+                <select id="procedureTemplate" onchange="applyProcedureTemplate()" class="theme-input w-full p-2.5 bg-slate-900 border border-slate-600 rounded-lg text-sm font-medium text-slate-100 focus:ring-2 focus:ring-blue-500 outline-none">
+                    <!-- Populated dynamically -->
+                </select>
+            </div>
+
+            <!-- Accordion / Form Sections -->
+            <div class="theme-surface bg-slate-800 rounded-xl shadow-sm border border-slate-700 divide-y divide-slate-700">
+                
+                <!-- 1. Patient & Admin Info -->
+                <div class="p-4 space-y-3">
+                    <h2 class="text-sm font-bold text-slate-100 flex items-center gap-2">
+                        <span class="w-5 h-5 rounded-full bg-slate-700 text-blue-400 flex items-center justify-center text-xs">1</span>
+                        Patient Information & Reference
+                    </h2>
+                    <div class="grid grid-cols-2 gap-3">
+                        <div>
+                            <label class="block text-xs font-medium text-slate-300 mb-1">Reference No. (CRO only)</label>
+                            <input type="text" id="refNumber" placeholder="Ex: 2026-8841" oninput="updatePreview()" class="theme-input w-full p-2 bg-slate-900 border border-slate-600 text-slate-100 rounded-lg text-sm font-semibold">
+                        </div>
+                        <div>
+                            <label class="block text-xs font-medium text-slate-300 mb-1">Patient ID / HN (PACS & Consent)</label>
+                            <input type="text" id="patientId" placeholder="Ex: HN-0048291" oninput="updatePreview()" class="theme-input w-full p-2 bg-slate-900 border border-slate-600 text-slate-100 rounded-lg text-sm font-semibold">
+                        </div>
+                    </div>
+                    <div class="grid grid-cols-3 gap-3">
+                        <div>
+                            <label class="block text-xs font-medium text-slate-300 mb-1">K-Number</label>
+                            <input type="text" id="nombreK" placeholder="Ex: K50" oninput="updatePreview()" class="theme-input w-full p-2 bg-slate-900 border border-slate-600 text-slate-100 rounded-lg text-sm">
+                        </div>
+                        <div>
+                            <label class="block text-xs font-medium text-slate-300 mb-1">Date</label>
+                            <input type="date" id="opDate" oninput="updatePreview()" class="theme-input w-full p-2 bg-slate-900 border border-slate-600 text-slate-100 rounded-lg text-sm">
+                        </div>
+                        <div>
+                            <label class="block text-xs font-medium text-slate-300 mb-1">Time</label>
+                            <input type="time" id="opTime" value="15:45" oninput="updatePreview()" class="theme-input w-full p-2 bg-slate-900 border border-slate-600 text-slate-100 rounded-lg text-sm">
+                        </div>
+                    </div>
+                    <div class="grid grid-cols-2 gap-3">
+                        <div>
+                            <label class="block text-xs font-medium text-slate-300 mb-1">Patient Full Name</label>
+                            <input type="text" id="patientName" value="HONG DANY" oninput="updatePreview()" class="theme-input w-full p-2 bg-slate-900 border border-slate-600 text-slate-100 rounded-lg text-sm font-semibold uppercase">
+                        </div>
+                        <div>
+                            <label class="block text-xs font-medium text-slate-300 mb-1">Age</label>
+                            <input type="text" id="patientAge" value="37a" oninput="updatePreview()" class="theme-input w-full p-2 bg-slate-900 border border-slate-600 text-slate-100 rounded-lg text-sm">
+                        </div>
+                    </div>
+                    <div>
+                        <label class="block text-xs font-medium text-slate-300 mb-1">Sex</label>
+                        <select id="patientSex" onchange="updatePreview()" class="theme-input w-full p-2 bg-slate-900 border border-slate-600 text-slate-100 rounded-lg text-sm">
+                            <option value="F" selected>Female (F)</option>
+                            <option value="M">Male (M)</option>
+                        </select>
+                    </div>
+
+                    <!-- Consent Signatory Mode (Patient vs Legal Representative / Coma) -->
+                    <div class="pt-2 border-t border-slate-700/80 space-y-2.5">
+                        <label class="block text-xs font-semibold text-amber-400 flex items-center gap-1.5">
+                            <i class="fa-solid fa-user-shield"></i> Consent Signatory Mode
+                        </label>
+                        <select id="consentSignatory" onchange="toggleRepresentativeFields(); updatePreview();" class="theme-input w-full p-2 bg-slate-900 border border-slate-600 text-slate-100 rounded-lg text-xs font-medium">
+                            <option value="patient" selected>Patient themselves (able to sign)</option>
+                            <option value="representative">Legal Representative / Next of Kin (Patient in coma / incapacitated)</option>
+                        </select>
+
+                        <div id="repFieldsContainer" class="hidden space-y-2 bg-slate-900/70 p-2.5 rounded-lg border border-amber-700/50">
+                            <div class="grid grid-cols-2 gap-2">
+                                <div>
+                                    <label class="block text-[11px] font-medium text-slate-300 mb-1">Signatory Name</label>
+                                    <input type="text" id="repName" placeholder="Ex: SOK SOPHEAP" oninput="updatePreview()" class="theme-input w-full p-1.5 bg-slate-950 border border-slate-600 text-slate-100 rounded text-xs uppercase">
+                                </div>
+                                <div>
+                                    <label class="block text-[11px] font-medium text-slate-300 mb-1">Relationship to Patient</label>
+                                    <input type="text" id="repRelation" placeholder="Ex: ប្តី / ម្តាយ / កូន" oninput="updatePreview()" class="theme-input w-full p-1.5 bg-slate-950 border border-slate-600 text-slate-100 rounded text-xs">
+                                </div>
+                            </div>
+                            <div>
+                                <label class="block text-[11px] font-medium text-slate-300 mb-1">Reason for Patient Incapacity</label>
+                                <select id="repReason" onchange="updatePreview()" class="theme-input w-full p-1.5 bg-slate-950 border border-slate-600 text-slate-100 rounded text-xs">
+                                    <option value="អ្នកជំងឺសន្លប់ / បាត់បង់ស្មារតី">Patient in coma / altered consciousness</option>
+                                    <option value="ស្ថានភាពសង្គ្រោះបន្ទាន់ / ប្រើថ្នាំសណ្តំ">Life-threatening emergency / sedated</option>
+                                    <option value="អ្នកជំងឺជាអនីតិជន">Patient is a minor / under guardianship</option>
+                                    <option value="មិនអាចសរសេរបានដោយផ្ទាល់">Physical inability to sign</option>
+                                </select>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 2. Diagnostics & Surgery Details -->
+                <div class="p-4 space-y-3">
+                    <h2 class="text-sm font-bold text-slate-100 flex items-center gap-2">
+                        <span class="w-5 h-5 rounded-full bg-slate-700 text-blue-400 flex items-center justify-center text-xs">2</span>
+                        Diagnostics & Operative Context (French Data)
+                    </h2>
+                    <div>
+                        <label class="block text-xs font-medium text-slate-300 mb-1">Pre-operative Diagnosis</label>
+                        <input type="text" id="diagPre" value="Moya moya + HSA + Intraventriculaire -> Suspecte anévrysmes" oninput="updatePreview()" class="theme-input w-full p-2 bg-slate-900 border border-slate-600 text-slate-100 rounded-lg text-sm">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-medium text-slate-300 mb-1">Intra-operative Diagnosis</label>
+                        <input type="text" id="diagPer" value="MAV postérieure gauche. Moyamoya droite. Sténose carotidienne droite." oninput="updatePreview()" class="theme-input w-full p-2 bg-slate-900 border border-slate-600 text-slate-100 rounded-lg text-sm">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-medium text-slate-300 mb-1">Indication / Planned Procedure</label>
+                        <input type="text" id="indication" value="Artériographie cérébrale diagnostique" oninput="updatePreview()" class="theme-input w-full p-2 bg-slate-900 border border-slate-600 text-slate-100 rounded-lg text-sm">
+                    </div>
+                    <div class="grid grid-cols-2 gap-3">
+                        <div>
+                            <label class="block text-xs font-medium text-slate-300 mb-1">Surgery Type</label>
+                            <select id="surgeryType" onchange="updatePreview()" class="theme-input w-full p-2 bg-slate-900 border border-slate-600 text-slate-100 rounded-lg text-sm">
+                                <option value="Elective" selected>Elective</option>
+                                <option value="Urgente">Urgent (Urgente)</option>
+                                <option value="Semi-Urgente">Semi-Urgent (Semi-Urgente)</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label class="block text-xs font-medium text-slate-300 mb-1">Duration (mins)</label>
+                            <input type="number" id="duration" value="120" oninput="updatePreview()" class="theme-input w-full p-2 bg-slate-900 border border-slate-600 text-slate-100 rounded-lg text-sm">
+                        </div>
+                        <div>
+                            <label class="block text-xs font-medium text-slate-300 mb-1">Anesthesia Type</label>
+                            <input type="text" id="anesthesia" value="Anesthésie locale" oninput="updatePreview()" class="theme-input w-full p-2 bg-slate-900 border border-slate-600 text-slate-100 rounded-lg text-sm">
+                        </div>
+                        <div>
+                            <label class="block text-xs font-medium text-slate-300 mb-1">Estimated Blood Loss (ml)</label>
+                            <input type="number" id="bloodLoss" value="0" oninput="updatePreview()" class="theme-input w-full p-2 bg-slate-900 border border-slate-600 text-slate-100 rounded-lg text-sm">
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 3. Medical Team -->
+                <div class="p-4 space-y-3">
+                    <div class="flex items-center justify-between">
+                        <h2 class="text-sm font-bold text-slate-100 flex items-center gap-2">
+                            <span class="w-5 h-5 rounded-full bg-slate-700 text-blue-400 flex items-center justify-center text-xs">3</span>
+                            Medical Team
+                        </h2>
+                        <span class="text-[10px] text-slate-400">Select from dropdown or type</span>
+                    </div>
+                    <!-- Datalists populated dynamically from Google Sheet / Local defaults -->
+                    <datalist id="listOperators"></datalist>
+                    <datalist id="listAnesthetists"></datalist>
+                    <datalist id="listNurses"></datalist>
+
+                    <div class="grid grid-cols-2 gap-3">
+                        <div>
+                            <label class="block text-xs font-medium text-slate-300 mb-1">Operator</label>
+                            <input type="text" id="surgeon" list="listOperators" value="DR LAY SOVANN VATHANA" oninput="updatePreview()" class="theme-input w-full p-2 bg-slate-900 border border-slate-600 text-slate-100 rounded-lg text-sm">
+                        </div>
+                        <div>
+                            <label class="block text-xs font-medium text-slate-300 mb-1">Operator Assistant</label>
+                            <input type="text" id="surgAssist" list="listOperators" value="" oninput="updatePreview()" class="theme-input w-full p-2 bg-slate-900 border border-slate-600 text-slate-100 rounded-lg text-sm">
+                        </div>
+                        <div>
+                            <label class="block text-xs font-medium text-slate-300 mb-1">Anesthetist</label>
+                            <input type="text" id="anesthetist" list="listAnesthetists" value="" oninput="updatePreview()" class="theme-input w-full p-2 bg-slate-900 border border-slate-600 text-slate-100 rounded-lg text-sm">
+                        </div>
+                        <div>
+                            <label class="block text-xs font-medium text-slate-300 mb-1">Anesthesia Assistant</label>
+                            <input type="text" id="anesthAssist" list="listAnesthetists" value="MR Sothea" oninput="updatePreview()" class="theme-input w-full p-2 bg-slate-900 border border-slate-600 text-slate-100 rounded-lg text-sm">
+                        </div>
+                        <div>
+                            <label class="block text-xs font-medium text-slate-300 mb-1">Scrub Nurse</label>
+                            <input type="text" id="scrubNurse" list="listNurses" value="" oninput="updatePreview()" class="theme-input w-full p-2 bg-slate-900 border border-slate-600 text-slate-100 rounded-lg text-sm">
+                        </div>
+                        <div>
+                            <label class="block text-xs font-medium text-slate-300 mb-1">Circulating Nurse</label>
+                            <input type="text" id="circulatingNurse" list="listNurses" value="" oninput="updatePreview()" class="theme-input w-full p-2 bg-slate-900 border border-slate-600 text-slate-100 rounded-lg text-sm">
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 4. Operative Technique & Post-Op -->
+                <div class="p-4 space-y-3">
+                    <h2 class="text-sm font-bold text-slate-100 flex items-center gap-2">
+                        <span class="w-5 h-5 rounded-full bg-slate-700 text-blue-400 flex items-center justify-center text-xs">4</span>
+                        Operative Technique & Follow-up
+                    </h2>
+                    <div>
+                        <label class="block text-xs font-medium text-slate-300 mb-1">Technique, Findings, Conclusion & Plan (French)</label>
+                        <textarea id="techniqueText" rows="7" oninput="updatePreview()" class="theme-input w-full p-2 bg-slate-900 border border-slate-600 text-slate-100 rounded-lg text-xs font-mono leading-relaxed">Technique : Geste réalisé sous anesthésie locale, échoguidée et DSA, patient en décubitus dorsal
+Résultats :
+- Anesthésie locale Lidocaïne 1% 10cc.
+- Abord fémoral droit par technique de Seldinger avec désilet 5Fr.
+- Artériographie cérébrale. Axes : ACI gauche, ACE gauche, ACP droite, gauche, Vertébrale gauche. Cathétérisme vertébrale droite non-succès.
+Compression manuelle 10mins. Pansement compressif.
+
+Conclusion : Artériographie montre une MAV postérieure
+CAT :
+- Surveiller les signes vitaux tous les 2H
+- Retrait du pansement compressif dans 12H</textarea>
+                    </div>
+                    <div class="grid grid-cols-2 gap-3">
+                        <div>
+                            <label class="block text-xs font-medium text-slate-300 mb-1">Inserted Material</label>
+                            <input type="text" id="materialInserted" value="" oninput="updatePreview()" class="theme-input w-full p-2 bg-slate-900 border border-slate-600 text-slate-100 rounded-lg text-sm">
+                        </div>
+                        <div>
+                            <label class="block text-xs font-medium text-slate-300 mb-1">Intra-op Labs / Workup</label>
+                            <input type="text" id="bilansPerOp" value="" oninput="updatePreview()" class="theme-input w-full p-2 bg-slate-900 border border-slate-600 text-slate-100 rounded-lg text-sm">
+                        </div>
+                        <div>
+                            <label class="block text-xs font-medium text-slate-300 mb-1">Images</label>
+                            <input type="text" id="imagesText" value="" oninput="updatePreview()" class="theme-input w-full p-2 bg-slate-900 border border-slate-600 text-slate-100 rounded-lg text-sm">
+                        </div>
+                        <div>
+                            <label class="block text-xs font-medium text-slate-300 mb-1">Instruments / Gauze Count</label>
+                            <input type="text" id="instrumentsCount" value="Grandes compresses" oninput="updatePreview()" class="theme-input w-full p-2 bg-slate-900 border border-slate-600 text-slate-100 rounded-lg text-sm">
+                        </div>
+                    </div>
+                    <div>
+                        <label class="block text-xs font-medium text-slate-300 mb-1">Predicted Post-op Complications</label>
+                        <input type="text" id="complicationsPred" value="" oninput="updatePreview()" class="theme-input w-full p-2 bg-slate-900 border border-slate-600 text-slate-100 rounded-lg text-sm">
+                    </div>
+                </div>
+
+                <!-- 5. PACS-Specific Radiological Findings (Excluded from CRO) -->
+                <div class="p-4 space-y-2 bg-cyan-950/20">
+                    <div class="flex items-center justify-between">
+                        <h2 class="text-sm font-bold text-cyan-300 flex items-center gap-2">
+                            <span class="w-5 h-5 rounded-full bg-cyan-900/80 text-cyan-300 flex items-center justify-center text-xs">5</span>
+                            Radiological Findings (PACS Only)
+                        </h2>
+                        <span class="text-[10px] font-medium px-2 py-0.5 rounded bg-cyan-900/50 text-cyan-300 border border-cyan-800">Hidden on CRO</span>
+                    </div>
+                    <div>
+                        <label class="block text-xs font-medium text-slate-300 mb-1">Detailed angiography analysis, vessel measurements, venous drainage, dosimetry (French)</label>
+                        <textarea id="pacsExtraFindings" rows="4" oninput="updatePreview()" placeholder="Ex: Nidus mesurant 22x18mm alimenté par l'ACP gauche..." class="theme-input w-full p-2 bg-slate-900 border border-cyan-800/70 text-slate-100 rounded-lg text-xs font-mono leading-relaxed">- Artère carotide interne gauche : perméable, réseau collatéral leptoméningé.
+- Axe vertébro-basilaire : opacification d'un nidus malformatif pariéto-occipital gauche alimenté par des branches de l'ACP gauche, avec drainage veineux cortical précoce.
+- Sténose serrée de la terminaison carotidienne droite avec aspect de réseau Moyamoya basal.</textarea>
+                    </div>
+                </div>
+
+                <!-- 6. Post-Op Prescription -->
+                <div class="p-4 space-y-3">
+                    <div class="flex items-center justify-between">
+                        <h2 class="text-sm font-bold text-slate-100 flex items-center gap-2">
+                            <span class="w-5 h-5 rounded-full bg-slate-700 text-blue-400 flex items-center justify-center text-xs">6</span>
+                            Post-Op Medication Prescription
+                        </h2>
+                        <button type="button" onclick="addMedRow()" class="text-xs bg-slate-700 hover:bg-slate-600 text-slate-200 px-2.5 py-1 rounded font-medium transition">
+                            + Add Row
+                        </button>
+                    </div>
+                    <div id="medicationsList" class="space-y-2">
+                        <!-- Dynamic Med Rows injected via JS -->
+                    </div>
+                </div>
+
+            </div>
+        </div>
+
+        <!-- RIGHT PANEL: Live A4 Printable Preview -->
+        <div class="lg:col-span-7 print-container">
+            
+            <!-- Document Switcher Tabs (Hidden on Print) -->
+            <div class="no-print theme-surface flex items-center justify-between bg-slate-800 p-2 rounded-xl shadow-sm border border-slate-700 mb-4">
+                <div class="flex flex-wrap sm:flex-nowrap gap-1.5 w-full">
+                    <button id="tabCRO" onclick="switchTab('cro')" class="flex-1 py-2 px-3 rounded-lg text-xs sm:text-sm font-semibold bg-blue-600 text-white shadow-sm transition flex items-center justify-center gap-1.5">
+                        <i class="fa-solid fa-file-medical"></i>
+                        <span>Operative Report (CRO)</span>
+                    </button>
+                    <button id="tabPACS" onclick="switchTab('pacs')" class="flex-1 py-2 px-3 rounded-lg text-xs sm:text-sm font-semibold text-slate-300 hover:bg-slate-700 transition flex items-center justify-center gap-1.5">
+                        <i class="fa-solid fa-x-ray"></i>
+                        <span>PACS / IR Report</span>
+                    </button>
+                    <button id="tabConsent" onclick="switchTab('consent')" class="flex-1 py-2 px-3 rounded-lg text-xs sm:text-sm font-semibold text-slate-300 hover:bg-slate-700 transition flex items-center justify-center gap-1.5">
+                        <i class="fa-solid fa-file-signature"></i>
+                        <span>Consent Form (Khmer)</span>
+                    </button>
+                </div>
+            </div>
+
+            <!-- PACS Field Selector & Copy Toolbar (Only visible when PACS tab is active, hidden on Print) -->
+            <div id="pacsToolbar" class="no-print hidden theme-surface bg-slate-800 p-3.5 rounded-xl shadow-sm border border-slate-700 mb-4 space-y-3">
+                <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-700 pb-2">
+                    <span class="text-xs font-bold uppercase tracking-wider text-cyan-400 flex items-center gap-1.5">
+                        <i class="fa-solid fa-sliders"></i> Fields to Include in PACS Report
+                    </span>
+                    <button onclick="copyPacsReportText()" class="bg-cyan-600 hover:bg-cyan-500 text-white px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 shadow transition">
+                        <i class="fa-regular fa-copy"></i>
+                        <span>Copy Plain Text (PACS)</span>
+                    </button>
+                </div>
+                <div class="grid grid-cols-2 sm:grid-cols-3 gap-2 text-xs text-slate-200">
+                    <label class="flex items-center gap-2 cursor-pointer bg-slate-900/60 px-2.5 py-1.5 rounded border border-slate-700 hover:border-slate-500">
+                        <input type="checkbox" id="chkPacsIndication" checked onchange="updatePreview()" class="accent-cyan-500 rounded">
+                        <span>Indication</span>
+                    </label>
+                    <label class="flex items-center gap-2 cursor-pointer bg-slate-900/60 px-2.5 py-1.5 rounded border border-slate-700 hover:border-slate-500">
+                        <input type="checkbox" id="chkPacsDiagPre" checked onchange="updatePreview()" class="accent-cyan-500 rounded">
+                        <span>Pre-op Diagnosis</span>
+                    </label>
+                    <label class="flex items-center gap-2 cursor-pointer bg-slate-900/60 px-2.5 py-1.5 rounded border border-slate-700 hover:border-slate-500">
+                        <input type="checkbox" id="chkPacsTechnique" checked onchange="updatePreview()" class="accent-cyan-500 rounded">
+                        <span>Technique / Results</span>
+                    </label>
+                    <label class="flex items-center gap-2 cursor-pointer bg-cyan-950/50 px-2.5 py-1.5 rounded border border-cyan-700 hover:border-cyan-500">
+                        <input type="checkbox" id="chkPacsExtra" checked onchange="updatePreview()" class="accent-cyan-500 rounded">
+                        <span class="text-cyan-200 font-medium">Radio Findings (PACS)</span>
+                    </label>
+                    <label class="flex items-center gap-2 cursor-pointer bg-slate-900/60 px-2.5 py-1.5 rounded border border-slate-700 hover:border-slate-500">
+                        <input type="checkbox" id="chkPacsDiagPer" checked onchange="updatePreview()" class="accent-cyan-500 rounded">
+                        <span>Intra-op Diag (Conclusion)</span>
+                    </label>
+                    <label class="flex items-center gap-2 cursor-pointer bg-slate-900/60 px-2.5 py-1.5 rounded border border-slate-700 hover:border-slate-500">
+                        <input type="checkbox" id="chkPacsMaterial" checked onchange="updatePreview()" class="accent-cyan-500 rounded">
+                        <span>Material / Contrast</span>
+                    </label>
+                    <label class="flex items-center gap-2 cursor-pointer bg-slate-900/60 px-2.5 py-1.5 rounded border border-slate-700 hover:border-slate-500">
+                        <input type="checkbox" id="chkPacsAnesthesia" onchange="updatePreview()" class="accent-cyan-500 rounded">
+                        <span>Anesthesia & Duration</span>
+                    </label>
+                </div>
+            </div>
+
+            <!-- Overflow wrapper for mobile viewing -->
+            <div class="overflow-x-auto pb-8">
+                
+                <!-- ========================================== -->
+                <!-- DOCUMENT 1: COMPTE-RENDU OPÉRATOIRE (FR)   -->
+                <!-- ========================================== -->
+                <div id="docCRO" class="a4-paper">
+                    <!-- Official Calmette Header -->
+                    <div class="relative flex items-center justify-between border-b-2 border-blue-800 pb-2 mb-2">
+                        <div class="flex items-center">
+                            <img src="https://i.imgur.com/28L00zh.png" alt="Calmette Hospital Logo" class="h-14 w-auto object-contain" onerror="this.onerror=null; this.src='https://placehold.co/240x64/dc2626/ffffff?text=Calmette+Hospital';">
+                        </div>
+                        <div class="text-center text-[10px] font-bold text-slate-800 leading-tight mx-auto pr-14">
+                            <div>ROYAUME DU CAMBODGE</div>
+                            <div>NATION - RELIGION - ROI</div>
+                        </div>
+                    </div>
+
+                    <h2 class="text-center font-bold text-sm uppercase tracking-wider underline mb-2">COMPTE-RENDU OPÉRATOIRE</h2>
+
+                    <!-- Top Administrative & Clinical Table -->
+                    <table class="cro-table">
+                        <tr>
+                            <td class="cro-label w-36">No de référence :</td>
+                            <td class="w-44 font-bold text-blue-900" id="p_refNumber"></td>
+                            <td class="cro-label w-32">Date et horaire :</td>
+                            <td id="p_dateTime" class="font-semibold"></td>
+                        </tr>
+                        <tr>
+                            <td class="cro-label">Nom et Prénom :</td>
+                            <td class="font-bold uppercase" id="p_patientName">HONG DANY</td>
+                            <td class="cro-label">Nombre de K :</td>
+                            <td id="p_nombreK"></td>
+                        </tr>
+                        <tr>
+                            <td class="cro-label">Âge :</td>
+                            <td id="p_patientAge">37a</td>
+                            <td class="cro-label">Sexe :</td>
+                            <td class="font-semibold" id="p_patientSex">F</td>
+                        </tr>
+                        <tr>
+                            <td class="cro-label">Diagnostic pré-opératoire :</td>
+                            <td colspan="3" id="p_diagPre"></td>
+                        </tr>
+                        <tr>
+                            <td class="cro-label">Diagnostic per-opératoire :</td>
+                            <td colspan="3" id="p_diagPer"></td>
+                        </tr>
+                        <tr>
+                            <td class="cro-label">Indication :</td>
+                            <td colspan="3" class="font-semibold" id="p_indication"></td>
+                        </tr>
+                        <tr>
+                            <td class="cro-label">Type de chirurgie :</td>
+                            <td id="p_surgeryType">
+                                <span>☐ Urgente</span> &nbsp;
+                                <span>☐ Semi-Urgente</span> &nbsp;
+                                <span class="font-bold">☑ Elective</span>
+                            </td>
+                            <td class="cro-label">Durée d’opératoire :</td>
+                            <td><span id="p_duration" class="font-semibold">120</span> mins</td>
+                        </tr>
+                        <tr>
+                            <td class="cro-label">Type d’anesthésie :</td>
+                            <td id="p_anesthesia">Anesthésie locale</td>
+                            <td class="cro-label">Estimation de sang perdu :</td>
+                            <td><span id="p_bloodLoss" class="font-semibold">0</span> ml</td>
+                        </tr>
+                        <tr>
+                            <td class="cro-label">Opérateur :</td>
+                            <td class="font-bold uppercase" id="p_surgeon">DR LAY SOVANN VATHANA</td>
+                            <td class="cro-label">Assistance :</td>
+                            <td id="p_surgAssist"></td>
+                        </tr>
+                        <tr>
+                            <td class="cro-label">Anesthésiste :</td>
+                            <td id="p_anesthetist"></td>
+                            <td class="cro-label">Assistance :</td>
+                            <td id="p_anesthAssist">MR Sothea</td>
+                        </tr>
+                        <tr>
+                            <td class="cro-label">Infirmier de bloc :</td>
+                            <td id="p_scrubNurse"></td>
+                            <td class="cro-label">Circulante :</td>
+                            <td id="p_circulatingNurse"></td>
+                        </tr>
+                    </table>
+
+                    <!-- Technique Opératoire Section -->
+                    <div class="font-bold text-xs mb-1 mt-2">Technique opératoire</div>
+                    <table class="cro-table">
+                        <tr>
+                            <td colspan="2" class="min-h-[190px] whitespace-pre-wrap leading-relaxed" id="p_techniqueText"></td>
+                        </tr>
+                        <tr>
+                            <td class="cro-label w-56">Matériel inséré :</td>
+                            <td id="p_materialInserted"></td>
+                        </tr>
+                        <tr>
+                            <td class="cro-label">Bilans en per-opératoire :</td>
+                            <td id="p_bilansPerOp"></td>
+                        </tr>
+                        <tr>
+                            <td class="cro-label">Images :</td>
+                            <td id="p_imagesText"></td>
+                        </tr>
+                        <tr>
+                            <td class="cro-label">Instruments / compresses comptés :</td>
+                            <td id="p_instrumentsCount">Grandes compresses</td>
+                        </tr>
+                        <tr>
+                            <td class="cro-label">Prédiction de complications post-op :</td>
+                            <td id="p_complicationsPred"></td>
+                        </tr>
+                    </table>
+
+                    <!-- Medications Table -->
+                    <table class="cro-table mt-2">
+                        <thead>
+                            <tr class="cro-label text-left">
+                                <th class="w-10">No</th>
+                                <th>Médicament</th>
+                                <th>Mode d’emploi</th>
+                                <th class="w-40">Durée de traitement</th>
+                            </tr>
+                        </thead>
+                        <tbody id="p_medicationsBody">
+                            <!-- Populated dynamically -->
+                        </tbody>
+                    </table>
+
+                    <!-- Footer Signature -->
+                    <div class="mt-6 flex justify-end">
+                        <div class="text-center w-64">
+                            <div class="text-[11px] mb-1">Phnom Penh, le <span id="p_footerDateTime"></span></div>
+                            <div class="font-bold uppercase text-xs mb-12" id="p_footerSurgeon">Dr. LAY SOVANN VATHANA</div>
+                            <div class="border-t border-dotted border-slate-400 text-[9px] text-slate-500 pt-0.5">Signature et Cachet</div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- ========================================== -->
+                <!-- DOCUMENT 2: RAPPORT PACS / RI (FRENCH)     -->
+                <!-- ========================================== -->
+                <div id="docPACS" class="a4-paper hidden">
+                    <!-- Official Calmette Header -->
+                    <div class="relative flex items-center justify-between border-b-2 border-blue-800 pb-2 mb-3">
+                        <div class="flex items-center">
+                            <img src="https://i.imgur.com/28L00zh.png" alt="Calmette Hospital Logo" class="h-14 w-auto object-contain" onerror="this.onerror=null; this.src='https://placehold.co/240x64/dc2626/ffffff?text=Calmette+Hospital';">
+                        </div>
+                        <div class="text-center text-[10px] font-bold text-slate-800 leading-tight mx-auto pr-14">
+                            <div>ROYAUME DU CAMBODGE</div>
+                            <div>NATION - RELIGION - ROI</div>
+                        </div>
+                    </div>
+
+                    <div class="text-center mb-3">
+                        <div class="text-[10px] font-bold uppercase tracking-widest text-blue-800">SERVICE D'IMAGERIE MÉDICALE & RADIOLOGIE INTERVENTIONNELLE</div>
+                        <h2 class="font-bold text-sm uppercase tracking-wider underline mt-0.5">COMPTE-RENDU D'ACTE INTERVENTIONNEL (PACS)</h2>
+                    </div>
+
+                    <!-- Patient & Exam Metadata Grid -->
+                    <table class="cro-table mb-4">
+                        <tr>
+                            <td class="cro-label w-36">Patient :</td>
+                            <td class="font-bold uppercase" id="pacs_patientName">HONG DANY</td>
+                            <td class="cro-label w-28">Patient ID / HN :</td>
+                            <td class="w-32 font-bold text-blue-900" id="pacs_patientId"></td>
+                        </tr>
+                        <tr>
+                            <td class="cro-label">Âge / Sexe :</td>
+                            <td id="pacs_ageSex" class="font-semibold">37a / F</td>
+                            <td class="cro-label">Date d'examen :</td>
+                            <td id="pacs_dateTime" class="font-semibold"></td>
+                        </tr>
+                        <tr>
+                            <td class="cro-label">Opérateur :</td>
+                            <td class="font-bold uppercase" id="pacs_surgeon">DR LAY SOVANN VATHANA</td>
+                            <td class="cro-label">Assistance :</td>
+                            <td id="pacs_assist"></td>
+                        </tr>
+                    </table>
+
+                    <!-- Structured PACS Report Sections -->
+                    <div class="space-y-3 text-[11px] leading-relaxed">
+                        <div id="pacs_sec_indication" class="border border-slate-800 p-2.5 bg-slate-50">
+                            <div class="font-bold uppercase text-xs text-blue-900 mb-0.5">EXAMEN RÉALISÉ / INDICATION :</div>
+                            <div class="font-semibold" id="pacs_indication"></div>
+                        </div>
+
+                        <div id="pacs_sec_diagPre" class="border border-slate-800 p-2.5">
+                            <div class="font-bold uppercase text-xs text-slate-900 mb-0.5">RENSEIGNEMENTS CLINIQUES (DIAGNOSTIC PRÉ-OPÉRATOIRE) :</div>
+                            <div id="pacs_diagPre"></div>
+                        </div>
+
+                        <div id="pacs_sec_anesthesia" class="hidden border border-slate-800 p-2.5">
+                            <div class="font-bold uppercase text-xs text-slate-900 mb-0.5">MODALITÉS TECHNIQUES & ANESTHÉSIE :</div>
+                            <div id="pacs_anesthesiaInfo"></div>
+                        </div>
+
+                        <div id="pacs_sec_technique" class="border border-slate-800 p-2.5">
+                            <div class="font-bold uppercase text-xs text-slate-900 mb-1">PROTOCOLE & RÉSULTATS (FINDINGS) :</div>
+                            <div id="pacs_technique" class="whitespace-pre-wrap leading-relaxed"></div>
+                        </div>
+
+                        <div id="pacs_sec_extra" class="border border-blue-900 p-2.5 bg-slate-50/80">
+                            <div class="font-bold uppercase text-xs text-blue-900 mb-1">DÉTAILS RADIOLOGIQUES & ANALYSE ANGIOGRAPHIQUE :</div>
+                            <div id="pacs_extraFindings" class="whitespace-pre-wrap leading-relaxed"></div>
+                        </div>
+
+                        <div id="pacs_sec_material" class="border border-slate-800 p-2.5">
+                            <div class="font-bold uppercase text-xs text-slate-900 mb-0.5">MATÉRIEL UTILISÉ / IMPLANTÉ :</div>
+                            <div id="pacs_material"></div>
+                        </div>
+
+                        <div id="pacs_sec_diagPer" class="border-2 border-slate-900 p-2.5 bg-blue-50/30">
+                            <div class="font-bold uppercase text-xs text-blue-950 mb-0.5">CONCLUSION / SYNTHÈSE DIAGNOSTIQUE :</div>
+                            <div class="font-bold" id="pacs_diagPer"></div>
+                        </div>
+                    </div>
+
+                    <!-- Footer Validation -->
+                    <div class="mt-8 flex justify-between items-end">
+                        <div class="text-[9px] text-slate-500 italic">
+                            Document validé électroniquement pour intégration PACS / RIS — Hôpital Calmette.
+                        </div>
+                        <div class="text-center w-64">
+                            <div class="text-[11px] mb-1">Phnom Penh, le <span id="pacs_footerDate"></span></div>
+                            <div class="font-bold uppercase text-xs mb-12" id="pacs_footerSurgeon">DR LAY SOVANN VATHANA</div>
+                            <div class="border-t border-dotted border-slate-400 text-[9px] text-slate-500 pt-0.5">Radiologue / Opérateur Interventionnel</div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- ========================================== -->
+                <!-- DOCUMENT 3: CONSENT FORM (KHMER UI + FR DATA) -->
+                <!-- ========================================== -->
+                <div id="docConsent" class="a4-paper hidden">
+                    <!-- Official Calmette Header -->
+                    <div class="relative flex items-center justify-between border-b-2 border-blue-800 pb-2 mb-3">
+                        <div class="flex items-center">
+                            <img src="https://i.imgur.com/28L00zh.png" alt="Calmette Hospital Logo" class="h-14 w-auto object-contain" onerror="this.onerror=null; this.src='https://placehold.co/240x64/dc2626/ffffff?text=Calmette+Hospital';">
+                        </div>
+                        <div class="text-center text-[11px] font-bold text-slate-800 leading-snug mx-auto pr-14">
+                            <div>ព្រះរាជាណាចក្រកម្ពុជា</div>
+                            <div>ជាតិ សាសនា ព្រះមហាក្សត្រ</div>
+                        </div>
+                    </div>
+
+                    <div class="text-center mb-3">
+                        <h2 class="font-bold text-sm tracking-wide underline">លិខិតយល់ព្រមទទួលការព្យាបាល ឬធ្វើអន្តរាគមន៍វេជ្ជសាស្ត្រ</h2>
+                        <div class="text-xs font-semibold text-blue-800 mt-1" id="c_procedureTitle">Acte : Artériographie cérébrale diagnostique</div>
+                    </div>
+
+                    <!-- Patient Identity Box (Khmer Labels + French Data) -->
+                    <table class="cro-table mb-3.5 text-[11px]">
+                        <tr>
+                            <td class="cro-label w-40">គោត្តនាម និងនាមអ្នកជំងឺ :</td>
+                            <td class="font-bold uppercase" id="c_patientName">HONG DANY</td>
+                            <td class="cro-label w-32">លេខសម្គាល់ (ID / HN) :</td>
+                            <td class="w-32 font-bold text-blue-900" id="c_patientId"></td>
+                        </tr>
+                        <tr>
+                            <td class="cro-label">អាយុ / ភេទ :</td>
+                            <td id="c_ageSex">37a / F</td>
+                            <td class="cro-label">កាលបរិច្ឆេទគ្រោងទុក :</td>
+                            <td id="c_date"></td>
+                        </tr>
+                        <tr>
+                            <td class="cro-label">រោគវិនិច្ឆ័យ / មូលហេតុ :</td>
+                            <td colspan="3" id="c_diagPre"></td>
+                        </tr>
+                        <tr>
+                            <td class="cro-label">វេជ្ជបណ្ឌិតទទួលបន្ទុក :</td>
+                            <td colspan="3" class="font-bold uppercase text-[10px]" id="c_surgeon">DR LAY SOVANN VATHANA</td>
+                        </tr>
+                    </table>
+
+                    <!-- Dynamic Procedure-Specific Consent Content (Khmer Headings + French Data-Driven Clinical Fields) -->
+                    <div class="border border-slate-800 p-3.5 space-y-2.5 text-[11px] leading-relaxed">
+                        <div>
+                            <div class="font-bold text-xs mb-0.5 text-slate-900">១. លក្ខណៈ និងគោលបំណងនៃការធ្វើអន្តរាគមន៍ (Nature et objectif) :</div>
+                            <p id="c_natureText" class="text-slate-900"></p>
+                        </div>
+
+                        <div>
+                            <div class="font-bold text-xs mb-0.5 text-slate-900">២. អត្ថប្រយោជន៍ដែលរំពឹងទុក និងជម្រើសផ្សេងទៀត (Bénéfices attendus) :</div>
+                            <p id="c_benefitsText" class="text-slate-900"></p>
+                        </div>
+
+                        <div>
+                            <div class="font-bold text-xs mb-0.5 text-red-900">៣. ហានិភ័យចម្បង និងផលវិបាកដែលអាចកើតមាន (Risques et complications) :</div>
+                            <p id="c_risksText" class="whitespace-pre-line text-slate-900"></p>
+                        </div>
+
+                        <div class="pt-1 border-t border-slate-300">
+                            <div class="font-bold text-xs mb-1 text-slate-900">៤. សេចក្តីប្រកាសយល់ព្រម (Déclaration de consentement) :</div>
+                            <p id="c_declareText" class="leading-relaxed"></p>
+                            <p class="mt-1.5 leading-relaxed" id="c_declareSubText"></p>
+                        </div>
+                    </div>
+
+                    <!-- Signatures Section (Khmer) -->
+                    <div class="mt-3.5">
+                        <div class="text-right text-[11px] mb-1.5">ធ្វើនៅរាជធានីភ្នំពេញ, ថ្ងៃទី <span id="c_signDate"></span></div>
+                        <table class="cro-table text-center">
+                            <tr>
+                                <th class="cro-label">ហត្ថលេខា ឬស្នាមមេដៃរបស់អ្នកជំងឺ ឬអ្នកតំណាងស្របច្បាប់ / សាច់ញាតិ</th>
+                            </tr>
+                            <tr>
+                                <td class="h-32 text-left p-3 align-top">
+                                    <div class="text-[11px] space-y-3 text-slate-800">
+                                        <div>ឈ្មោះអ្នកចុះហត្ថលេខា : ________________________________________________</div>
+                                        <div>ត្រូវជា (ទំនាក់ទំនងជាមួយអ្នកជំងឺ) : ________________________________________</div>
+                                        <div class="pt-4 text-right text-slate-600 pr-8">ហត្ថលេខា ឬស្នាមមេដៃ :</div>
+                                    </div>
+                                </td>
+                            </tr>
+                        </table>
+                    </div>
+                </div>
+
+            </div>
+        </div>
+    </div>
+
+    <!-- ========================================================= -->
+    <!-- GOOGLE SHEETS INTEGRATION MODAL & APPS SCRIPT CODE        -->
+    <!-- ========================================================= -->
+    <div id="sheetModal" class="no-print fixed inset-0 bg-black/75 backdrop-blur-sm hidden items-center justify-center z-50 p-4">
+        <div class="theme-surface bg-slate-800 rounded-2xl max-w-2xl w-full shadow-2xl border border-slate-700 overflow-hidden flex flex-col max-h-[90vh]">
+            <div class="px-6 py-4 bg-slate-950 text-white flex items-center justify-between border-b border-slate-800">
+                <h3 class="font-bold text-base flex items-center gap-2">
+                    <i class="fa-solid fa-table text-emerald-400"></i>
+                    Google Sheets Backend Connection (Free)
+                </h3>
+                <button onclick="closeSheetModal()" class="text-slate-400 hover:text-white">
+                    <i class="fa-solid fa-xmark text-lg"></i>
+                </button>
+            </div>
+            
+            <div class="p-6 overflow-y-auto space-y-4 text-sm text-slate-300">
+                <div>
+                    <label class="block font-bold text-slate-100 mb-1">Google Apps Script Web App URL:</label>
+                    <div class="flex gap-2">
+                        <input type="url" id="sheetWebAppUrl" placeholder="https://script.google.com/macros/s/AKfycb.../exec" class="theme-input flex-1 p-2.5 bg-slate-900 border border-slate-600 text-slate-100 rounded-lg text-xs font-mono">
+                        <button onclick="saveSheetUrl()" class="bg-emerald-600 hover:bg-emerald-500 text-white px-4 py-2 rounded-lg font-semibold text-xs">
+                            Save URL
+                        </button>
+                    </div>
+                    <p class="text-xs text-slate-400 mt-1">The URL is saved locally in your browser.</p>
+                </div>
+
+                <div class="border-t border-slate-700 pt-4">
+                    <h4 class="font-bold text-slate-100 mb-2">How to set up your Google Sheet database (2-Way Sync):</h4>
+                    <ol class="list-decimal list-inside space-y-1.5 text-xs text-slate-400">
+                        <li>Open your spreadsheet at <strong class="text-slate-200">sheets.google.com</strong> (e.g., <em>Calmette_CRO_Registry</em>).</li>
+                        <li>In the top menu, click <strong class="text-slate-200">Extensions &gt; Apps Script</strong>.</li>
+                        <li>Replace all code with the script below and click <strong class="text-slate-200">Save</strong>.</li>
+                        <li>Click <strong class="text-slate-200">Deploy &gt; New deployment</strong> &gt; Select type: <strong class="text-slate-200">Web app</strong> (Execute as: <strong class="text-slate-200">Me</strong>, Access: <strong class="text-slate-200">Anyone</strong>).</li>
+                        <li>Paste the Web App URL above and click <strong class="text-slate-200">Save URL</strong>. Two new tabs (<strong class="text-emerald-300">Templates</strong> &amp; <strong class="text-emerald-300">Staff</strong>) will be auto-created in your Google Sheet on your first sync!</li>
+                    </ol>
+                </div>
+
+                <div class="relative">
+                    <div class="flex items-center justify-between bg-slate-800 text-slate-300 px-3 py-1.5 rounded-t-lg text-xs">
+                        <span>Code.gs (Supports Saving CRO + Pulling Templates & Staff)</span>
+                        <button onclick="copyAppsScript()" class="text-emerald-400 hover:text-emerald-300 font-semibold flex items-center gap-1">
+                            <i class="fa-regular fa-copy"></i> Copy Code
+                        </button>
+                    </div>
+                    <textarea id="appsScriptCode" readonly rows="10" class="w-full p-3 bg-slate-950 text-emerald-300 font-mono text-[11px] rounded-b-lg outline-none">// 1. PULL TEMPLATES & STAFF LISTS INTO THE WEB APP (GET)
+function doGet(e) {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  
+  // Auto-create "Templates" tab with starter rows if missing
+  var tplSheet = ss.getSheetByName("Templates");
+  if (!tplSheet) {
+    tplSheet = ss.insertSheet("Templates");
+    tplSheet.appendRow(["Key", "Procedure Name", "Indication", "Anesthesia", "Duration", "Technique", "PACS Findings", "Meds (Name|Usage|Duration; ...)", "Consent Title", "Consent Nature", "Consent Benefits", "Consent Risks"]);
+    tplSheet.appendRow([
+      "arteriographie",
+      "Artériographie Cérébrale Diagnostique (Neuro-intervention)",
+      "Artériographie cérébrale diagnostique",
+      "Anesthésie locale",
+      120,
+      "Technique : Geste réalisé sous anesthésie locale, échoguidée et DSA, patient en décubitus dorsal\nRésultats :\n- Anesthésie locale Lidocaïne 1% 10cc.\n- Abord fémoral droit par technique de Seldinger avec désilet 5Fr.\nCompression manuelle 10mins. Pansement compressif.\n\nConclusion : Artériographie diagnostique\nCAT :\n- Surveiller les signes vitaux tous les 2H",
+      "- Artères cérébrales perméables.",
+      "Antalgique adapté||Pendant 2-3 jours",
+      "Acte : Artériographie Cérébrale Diagnostique",
+      "Examen radiologique interventionnel permettant de visualiser les vaisseaux sanguins du cerveau.",
+      "Diagnostic précis des anomalies vasculaires.",
+      "Hématome au point de ponction, réaction au produit de contraste, risque neurologique (<1%)."
+    ]);
+  }
+  
+  // Auto-create "Staff" tab with starter rows if missing
+  var staffSheet = ss.getSheetByName("Staff");
+  if (!staffSheet) {
+    staffSheet = ss.insertSheet("Staff");
+    staffSheet.appendRow(["Role (Operator / Anesthetist / Nurse)", "Full Name"]);
+    staffSheet.appendRow(["Operator", "DR LAY SOVANN VATHANA"]);
+    staffSheet.appendRow(["Anesthetist", "MR Sothea"]);
+    staffSheet.appendRow(["Nurse", "Mme Sokha"]);
+  }
+  
+  // Read Templates
+  var tplRows = tplSheet.getDataRange().getValues();
+  var templates = {};
+  for (var i = 1; i < tplRows.length; i++) {
+    var r = tplRows[i];
+    if (!r[0] || !r[1]) continue;
+    var medsArr = [];
+    if (r[7]) {
+      r[7].toString().split(";").forEach(function(item) {
+        var parts = item.split("|");
+        if (parts[0] && parts[0].trim()) {
+          medsArr.push({ name: parts[0].trim(), usage: (parts[1] || "").trim(), duration: (parts[2] || "").trim() });
+        }
+      });
+    }
+    templates[r[0].toString().trim()] = {
+      name: r[1].toString(),
+      indication: r[2].toString(),
+      anesthesia: r[3].toString(),
+      duration: Number(r[4]) || 60,
+      technique: r[5].toString(),
+      pacsFindings: r[6].toString(),
+      meds: medsArr.length ? medsArr : [{ name: "", usage: "", duration: "" }],
+      consent: {
+        title: r[8].toString(),
+        nature: r[9].toString(),
+        benefits: r[10].toString(),
+        risks: r[11].toString()
+      }
+    };
+  }
+  
+  // Read Staff
+  var staffRows = staffSheet.getDataRange().getValues();
+  var staff = { operators: [], anesthetists: [], nurses: [] };
+  for (var j = 1; j < staffRows.length; j++) {
+    var role = (staffRows[j][0] || "").toString().toLowerCase().trim();
+    var person = (staffRows[j][1] || "").toString().trim();
+    if (!person) continue;
+    if (role.indexOf("op") !== -1 || role.indexOf("surg") !== -1 || role.indexOf("doc") !== -1) {
+      staff.operators.push(person);
+    } else if (role.indexOf("anesth") !== -1) {
+      staff.anesthetists.push(person);
+    } else {
+      staff.nurses.push(person);
+    }
+  }
+  
+  return ContentService.createTextOutput(JSON.stringify({
+    status: "success",
+    templates: templates,
+    staff: staff
+  })).setMimeType(ContentService.MimeType.JSON);
+}
+
+// 2. SAVE OPERATIVE REPORT TO FIRST SHEET (POST)
+function doPost(e) {
+  var sheet = SpreadsheetApp.getActiveSpreadsheet().getSheets()[0];
+  var data = JSON.parse(e.postData.contents);
+  
+  if (sheet.getLastRow() === 0) {
+    sheet.appendRow([
+      "Timestamp", "Ref No", "Patient ID / HN", "Op Date", "Time", "Patient", "Age", "Sex", 
+      "K-Number", "Pre-Op Diag", "Intra-Op Diag", "Indication", "Surgery Type", 
+      "Duration (min)", "Anesthesia", "Blood Loss (ml)", "Operator", "Op Assist", 
+      "Anesthetist", "Anesth Assist", "Scrub Nurse", "Circulating Nurse", 
+      "Technique & Conclusion", "Material", "Labs", "Images", "Gauze Count", 
+      "Predicted Complications", "Medications"
+    ]);
+  }
+  
+  sheet.appendRow([
+    new Date(), data.refNumber, data.patientId, data.opDate, data.opTime, data.patientName, 
+    data.patientAge, data.patientSex, data.nombreK, data.diagPre, data.diagPer, 
+    data.indication, data.surgeryType, data.duration, data.anesthesia, 
+    data.bloodLoss, data.surgeon, data.surgAssist, data.anesthetist, 
+    data.anesthAssist, data.scrubNurse, data.circulatingNurse, 
+    data.techniqueText, data.materialInserted, data.bilansPerOp, 
+    data.imagesText, data.instrumentsCount, data.complicationsPred, data.medicationsSummary
+  ]);
+  
+  return ContentService.createTextOutput(JSON.stringify({"status": "success"}))
+    .setMimeType(ContentService.MimeType.JSON);
+}</textarea>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ========================================================= -->
+    <!-- PROCEDURE MANAGER MODAL                                   -->
+    <!-- ========================================================= -->
+    <div id="procedureManagerModal" class="no-print fixed inset-0 bg-black/75 backdrop-blur-sm hidden items-center justify-center z-50 p-4">
+        <div class="theme-surface bg-slate-800 rounded-2xl max-w-2xl w-full shadow-2xl border border-slate-700 overflow-hidden flex flex-col max-h-[90vh]">
+            <div class="px-6 py-4 bg-slate-950 text-white flex items-center justify-between border-b border-slate-800">
+                <h3 class="font-bold text-base flex items-center gap-2">
+                    <i class="fa-solid fa-sliders text-blue-400"></i>
+                    Procedure Templates Manager
+                </h3>
+                <button onclick="closeProcedureManager()" class="text-slate-400 hover:text-white">
+                    <i class="fa-solid fa-xmark text-lg"></i>
+                </button>
+            </div>
+            
+            <div class="p-6 overflow-y-auto space-y-4 text-sm text-slate-300">
+                <div class="flex items-center justify-between border-b border-slate-700 pb-3">
+                    <span class="text-xs font-bold uppercase tracking-wider text-slate-300">Saved Procedures</span>
+                    <button onclick="addNewProcedurePrompt()" class="bg-blue-600 hover:bg-blue-500 text-white px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 shadow transition">
+                        <i class="fa-solid fa-plus"></i> Add Procedure
+                    </button>
+                </div>
+
+                <div id="procedureListContainer" class="space-y-2">
+                    <!-- Populated dynamically -->
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // =========================================================================
+        // 5. GOOGLE SHEETS BACKEND INTEGRATION (FIXED URL + JSONP FALLBACK)
+        // =========================================================================
+        function setSheetLoadingBox(visible, subtext = "Syncing procedure templates & staff...") {
+            const box = document.getElementById('sheetLoadingBox');
+            const subEl = document.getElementById('sheetLoadingSubtext');
+            if (!box) return;
+            if (subEl && subtext) subEl.textContent = subtext;
+            if (visible) {
+                box.classList.remove('hidden');
+                box.classList.add('flex');
+            } else {
+                box.classList.add('hidden');
+                box.classList.remove('flex');
+            }
+        }
+
+        function fetchSheetDataWithJsonpFallback(url, timeoutMs = 8000) {
+            return new Promise((resolve, reject) => {
+                let settled = false;
+                const finish = (fn, val) => {
+                    if (!settled) {
+                        settled = true;
+                        fn(val);
+                    }
+                };
+
+                fetch(url, { mode: 'cors', credentials: 'omit' })
+                    .then(res => {
+                        if (!res.ok) throw new Error("HTTP " + res.status);
+                        return res.json();
+                    })
+                    .then(json => finish(resolve, json))
+                    .catch(() => {
+                        const cbName = "calmetteSheetCb_" + Date.now() + "_" + Math.floor(Math.random() * 100000);
+                        const script = document.createElement("script");
+                        const timer = setTimeout(() => {
+                            cleanup();
+                            finish(reject, new Error("Failed to fetch (timeout)"));
+                        }, timeoutMs);
+
+                        function cleanup() {
+                            clearTimeout(timer);
+                            if (script.parentNode) script.parentNode.removeChild(script);
+                            try { delete window[cbName]; } catch (e) { window[cbName] = undefined; }
+                        }
+
+                        window[cbName] = function (payload) {
+                            cleanup();
+                            finish(resolve, payload);
+                        };
+
+                        script.onerror = function () {
+                            cleanup();
+                            finish(reject, new Error("Failed to fetch"));
+                        };
+
+                        const sep = url.indexOf("?") === -1 ? "?" : "&";
+                        script.src = `${url}${sep}callback=${encodeURIComponent(cbName)}`;
+                        document.body.appendChild(script);
+                    });
+            });
+        }
+
+        async function syncFromGoogleSheet(showFeedback = true) {
+            const btn = document.getElementById('btnSyncSheet');
+            const origHtml = btn ? btn.innerHTML : '';
+            if (btn) {
+                btn.disabled = true;
+                btn.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> <span>Syncing...</span>`;
+            }
+            setSheetLoadingBox(true, "Fetching latest templates & staff from Google Sheet...");
+
+            try {
+                const data = await fetchSheetDataWithJsonpFallback(FIXED_GSHEET_URL + "?t=" + Date.now());
+                if (data && data.status === "success") {
+                    if (data.templates && Object.keys(data.templates).length > 0) {
+                        PROCEDURE_TEMPLATES = data.templates;
+                        localStorage.setItem('calmette_procedure_templates', JSON.stringify(PROCEDURE_TEMPLATES));
+                        populateProcedureDropdown();
+                        applyProcedureTemplate(false);
+                    }
+                    if (data.staff) {
+                        STAFF_DIRECTORY = {
+                            operators: data.staff.operators || [],
+                            anesthetists: data.staff.anesthetists || [],
+                            nurses: data.staff.nurses || []
+                        };
+                        localStorage.setItem('calmette_staff_directory', JSON.stringify(STAFF_DIRECTORY));
+                        populateStaffDatalists();
+                    }
+                    updatePreview();
+                    if (showFeedback) showToast("Synced latest templates & staff from Google Sheet!", "success");
+                } else if (showFeedback) {
+                    showToast("Could not sync from Google Sheet.", "warning");
+                }
+            } catch (err) {
+                console.warn("Sync fallback notice:", err.message || err);
+                if (showFeedback) showToast("Could not sync from Google Sheet.", "warning");
+            } finally {
+                setSheetLoadingBox(false);
+                if (btn) {
+                    btn.disabled = false;
+                    btn.innerHTML = origHtml;
+                }
+            }
+        }
+
+        async function saveToGoogleSheet() {
+            const btn = document.getElementById('btnSaveSheet');
+            const originalHtml = btn.innerHTML;
+            btn.disabled = true;
+            btn.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> <span>Envoi...</span>`;
+
+            const medsSummary = medications
+                .filter(m => m.name.trim() !== "")
+                .map((m, i) => `${i + 1}. ${m.name} (${m.usage} - ${m.duration})`)
+                .join(" | ");
+
+            const payload = {
+                refNumber: document.getElementById('refNumber').value,
+                patientId: document.getElementById('patientId').value,
+                opDate: formatFrenchDate(document.getElementById('opDate').value),
+                opTime: document.getElementById('opTime').value,
+                patientName: document.getElementById('patientName').value,
+                patientAge: document.getElementById('patientAge').value,
+                patientSex: document.getElementById('patientSex').value,
+                nombreK: document.getElementById('nombreK').value,
+                diagPre: document.getElementById('diagPre').value,
+                diagPer: document.getElementById('diagPer').value,
+                indication: document.getElementById('indication').value,
+                surgeryType: document.getElementById('surgeryType').value,
+                duration: document.getElementById('duration').value,
+                anesthesia: document.getElementById('anesthesia').value,
+                bloodLoss: document.getElementById('bloodLoss').value,
+                surgeon: document.getElementById('surgeon').value,
+                surgAssist: document.getElementById('surgAssist').value,
+                anesthetist: document.getElementById('anesthetist').value,
+                anesthAssist: document.getElementById('anesthAssist').value,
+                scrubNurse: document.getElementById('scrubNurse').value,
+                circulatingNurse: document.getElementById('circulatingNurse').value,
+                techniqueText: document.getElementById('techniqueText').value,
+                materialInserted: document.getElementById('materialInserted').value,
+                bilansPerOp: document.getElementById('bilansPerOp').value,
+                imagesText: document.getElementById('imagesText').value,
+                instrumentsCount: document.getElementById('instrumentsCount').value,
+                complicationsPred: document.getElementById('complicationsPred').value,
+                medicationsSummary: medsSummary
+            };
+
+            try {
+                await fetch(FIXED_GSHEET_URL, {
+                    method: 'POST',
+                    mode: 'no-cors',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(payload)
+                });
+                showToast("Compte-rendu enregistré dans Google Sheets !", "success");
+            } catch (error) {
+                console.error("Erreur Google Sheet:", error);
+                showToast("Erreur de connexion avec Google Sheets.", "error");
+            } finally {
+                btn.disabled = false;
+                btn.innerHTML = originalHtml;
+            }
+        }
+
+        function updatePreview() {
+            // Gather Inputs
+            const refNumber = document.getElementById('refNumber').value;
+            const patientId = document.getElementById('patientId').value;
+            const nombreK = document.getElementById('nombreK').value;
+            const rawDate = document.getElementById('opDate').value;
+            const frDate = formatFrenchDate(rawDate);
+            const opTime = document.getElementById('opTime').value;
+            const formattedTime = opTime ? opTime.replace(':', ' : ') : '';
+
+            const patientName = document.getElementById('patientName').value;
+            const patientAge = document.getElementById('patientAge').value;
+            const patientSex = document.getElementById('patientSex').value;
+
+            const diagPre = document.getElementById('diagPre').value;
+            const diagPer = document.getElementById('diagPer').value;
+            const indication = document.getElementById('indication').value;
+            const surgeryType = document.getElementById('surgeryType').value;
+            const duration = document.getElementById('duration').value;
+            const anesthesia = document.getElementById('anesthesia').value;
+            const bloodLoss = document.getElementById('bloodLoss').value;
+
+            const surgeon = document.getElementById('surgeon').value;
+            const surgAssist = document.getElementById('surgAssist').value;
+            const anesthetist = document.getElementById('anesthetist').value;
+            const anesthAssist = document.getElementById('anesthAssist').value;
+            const scrubNurse = document.getElementById('scrubNurse').value;
+            const circulatingNurse = document.getElementById('circulatingNurse').value;
+
+            const techniqueText = document.getElementById('techniqueText').value;
+            const materialInserted = document.getElementById('materialInserted').value;
+            const bilansPerOp = document.getElementById('bilansPerOp').value;
+            const imagesText = document.getElementById('imagesText').value;
+            const instrumentsCount = document.getElementById('instrumentsCount').value;
+            const complicationsPred = document.getElementById('complicationsPred').value;
+
+            // --- POPULATE CRO DOCUMENT ---
+            document.getElementById('p_refNumber').textContent = refNumber;
+            document.getElementById('p_nombreK').textContent = nombreK;
+            document.getElementById('p_dateTime').textContent = frDate ? `${frDate}   à   ${formattedTime}` : '';
+            document.getElementById('p_patientName').textContent = patientName;
+            document.getElementById('p_patientAge').textContent = patientAge;
+            document.getElementById('p_patientSex').textContent = patientSex;
+
+            document.getElementById('p_diagPre').textContent = diagPre;
+            document.getElementById('p_diagPer').textContent = diagPer;
+            document.getElementById('p_indication').textContent = indication;
+
+            const urgCheck = surgeryType === 'Urgente' ? '☑ <strong>Urgente</strong>' : '☐ Urgente';
+            const semiCheck = surgeryType === 'Semi-Urgente' ? '☑ <strong>Semi-Urgente</strong>' : '☐ Semi-Urgente';
+            const elecCheck = surgeryType === 'Elective' ? '☑ <strong>Elective</strong>' : '☐ Elective';
+            document.getElementById('p_surgeryType').innerHTML = `${urgCheck} &nbsp;&nbsp; ${semiCheck} &nbsp;&nbsp; ${elecCheck}`;
+
+            document.getElementById('p_duration').textContent = duration;
+            document.getElementById('p_anesthesia').textContent = anesthesia;
+            document.getElementById('p_bloodLoss').textContent = bloodLoss;
+
+            document.getElementById('p_surgeon').textContent = surgeon;
+            document.getElementById('p_surgAssist').textContent = surgAssist;
+            document.getElementById('p_anesthetist').textContent = anesthetist;
+            document.getElementById('p_anesthAssist').textContent = anesthAssist;
+            document.getElementById('p_scrubNurse').textContent = scrubNurse;
+            document.getElementById('p_circulatingNurse').textContent = circulatingNurse;
+
+            document.getElementById('p_techniqueText').textContent = techniqueText;
+            document.getElementById('p_materialInserted').textContent = materialInserted;
+            document.getElementById('p_bilansPerOp').textContent = bilansPerOp;
+            document.getElementById('p_imagesText').textContent = imagesText;
+            document.getElementById('p_instrumentsCount').textContent = instrumentsCount;
+            document.getElementById('p_complicationsPred').textContent = complicationsPred;
+
+            const medBody = document.getElementById('p_medicationsBody');
+            medBody.innerHTML = '';
+            medications.forEach((med, idx) => {
+                const tr = document.createElement('tr');
+                tr.innerHTML = `
+                    <td>${idx + 1}.</td>
+                    <td class="font-medium">${escapeHtml(med.name)}</td>
+                    <td>${escapeHtml(med.usage)}</td>
+                    <td>${escapeHtml(med.duration)}</td>
+                `;
+                medBody.appendChild(tr);
+            });
+
+            const now = new Date();
+            const currentHHMM = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+            document.getElementById('p_footerDateTime').textContent = `${frDate} ${opTime || currentHHMM}`;
+            document.getElementById('p_footerSurgeon').textContent = surgeon;
+
+            // --- POPULATE CONSENT DOCUMENT ---
+            document.getElementById('c_patientName').textContent = patientName || "____________________";
+            document.getElementById('c_patientId').textContent = patientId || "—";
+            document.getElementById('c_ageSex').textContent = `${patientAge} / ${patientSex}`;
+            document.getElementById('c_date').textContent = frDate;
+            document.getElementById('c_diagPre').textContent = diagPre;
+            document.getElementById('c_surgeon').textContent = surgeon;
+
+            const signatoryMode = document.getElementById('consentSignatory').value;
+            const repName = document.getElementById('repName').value.trim();
+            const repRelation = document.getElementById('repRelation').value.trim();
+            const repReason = document.getElementById('repReason').value;
+            const procLabel = indication || "l'intervention proposée";
+            const patLabel = patientName || "____________________";
+
+            const declareEl = document.getElementById('c_declareText');
+            const declareSubEl = document.getElementById('c_declareSubText');
+
+            if (signatoryMode === 'representative') {
+                const displayRepName = repName || "_________________________";
+                const displayRepRel = repRelation || "____________________";
+
+                declareEl.innerHTML = `Je soussigné(e), <strong>${escapeHtml(displayRepName)}</strong>, agissant en qualité de représentant(e) légal(e) / proche (lien : <strong>${escapeHtml(displayRepRel)}</strong>) du patient <strong>${escapeHtml(patLabel)}</strong> (actuellement hors d'état d'exprimer son consentement — <em>${escapeHtml(repReason)}</em>), reconnais avoir reçu de l'équipe médicale des informations claires, loyales et compréhensibles concernant l'état de santé du patient, la nature de l'acte proposé (<strong>${escapeHtml(procLabel)}</strong>), ses bénéfices attendus ainsi que les risques fréquents ou graves normalement prévisibles.`;
+                declareSubEl.textContent = `J'ai pu poser toutes les questions que je souhaitais et j'ai obtenu des réponses satisfaisantes. En conséquence, je donne librement mon consentement au nom du patient pour la réalisation de cet acte médical ainsi que pour tout geste complémentaire qui s'avérerait nécessaire en cas d'urgence per-opératoire.`;
+            } else {
+                declareEl.innerHTML = `Je soussigné(e), <strong>${escapeHtml(patLabel)}</strong>, reconnais avoir reçu de l'équipe médicale des informations claires, loyales et compréhensibles concernant mon état de santé, la nature de l'acte proposé (<strong>${escapeHtml(procLabel)}</strong>), ses bénéfices attendus ainsi que les risques fréquents ou graves normalement prévisibles.`;
+                declareSubEl.textContent = `J'ai pu poser toutes les questions que je souhaitais et j'ai obtenu des réponses satisfaisantes. En conséquence, je donne librement mon consentement pour la réalisation de cet acte médical ainsi que pour tout geste complémentaire qui s'avérerait nécessaire en cas d'urgence per-opératoire.`;
+            }
+
+            document.getElementById('c_signDate').textContent = frDate;
+
+            // --- POPULATE PACS / RI REPORT DOCUMENT ---
+            document.getElementById('pacs_patientName').textContent = patientName;
+            document.getElementById('pacs_patientId').textContent = patientId || "—";
+            document.getElementById('pacs_ageSex').textContent = `${patientAge} / ${patientSex}`;
+            document.getElementById('pacs_dateTime').textContent = frDate ? `${frDate} à ${formattedTime}` : '';
+            document.getElementById('pacs_surgeon').textContent = surgeon;
+            document.getElementById('pacs_assist').textContent = [surgAssist, anesthAssist].filter(Boolean).join(' / ') || "—";
+
+            const showInd = document.getElementById('chkPacsIndication').checked;
+            const showPre = document.getElementById('chkPacsDiagPre').checked;
+            const showTech = document.getElementById('chkPacsTechnique').checked;
+            const showExtra = document.getElementById('chkPacsExtra').checked;
+            const showPer = document.getElementById('chkPacsDiagPer').checked;
+            const showMat = document.getElementById('chkPacsMaterial').checked;
+            const showAnesth = document.getElementById('chkPacsAnesthesia').checked;
+
+            const extraFindingsText = document.getElementById('pacsExtraFindings').value;
+
+            document.getElementById('pacs_sec_indication').classList.toggle('hidden', !showInd);
+            document.getElementById('pacs_indication').textContent = indication || "—";
+
+            document.getElementById('pacs_sec_diagPre').classList.toggle('hidden', !showPre);
+            document.getElementById('pacs_diagPre').textContent = diagPre || "—";
+
+            document.getElementById('pacs_sec_anesthesia').classList.toggle('hidden', !showAnesth);
+            document.getElementById('pacs_anesthesiaInfo').textContent = `${anesthesia || 'Non précisée'} — Durée de procédure : ${duration || '0'} mins`;
+
+            document.getElementById('pacs_sec_technique').classList.toggle('hidden', !showTech);
+            document.getElementById('pacs_technique').textContent = techniqueText || "—";
+
+            document.getElementById('pacs_sec_extra').classList.toggle('hidden', !showExtra || !extraFindingsText.trim());
+            document.getElementById('pacs_extraFindings').textContent = extraFindingsText;
+
+            document.getElementById('pacs_sec_material').classList.toggle('hidden', !showMat || !materialInserted.trim());
+            document.getElementById('pacs_material').textContent = materialInserted || "Aucun matériel implanté";
+
+            document.getElementById('pacs_sec_diagPer').classList.toggle('hidden', !showPer);
+            document.getElementById('pacs_diagPer').textContent = diagPer || "—";
+
+            document.getElementById('pacs_footerDate').textContent = `${frDate} ${opTime || currentHHMM}`;
+            document.getElementById('pacs_footerSurgeon').textContent = surgeon;
+        }
+
+        function escapeHtml(str) {
+            if (!str) return '';
+            return str.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#039;");
+        }
+
+        function toggleRepresentativeFields() {
+            const mode = document.getElementById('consentSignatory').value;
+            const container = document.getElementById('repFieldsContainer');
+            if (mode === 'representative') {
+                container.classList.remove('hidden');
+            } else {
+                container.classList.add('hidden');
+            }
+        }
+
+        function showToast(message, type = 'info') {
+            const toast = document.getElementById('toast');
+            const msgEl = document.getElementById('toastMessage');
+            const iconEl = document.getElementById('toastIcon');
+
+            msgEl.textContent = message;
+            if (type === 'success') {
+                iconEl.className = "fa-solid fa-circle-check text-emerald-400";
+            } else if (type === 'warning') {
+                iconEl.className = "fa-solid fa-triangle-exclamation text-amber-400";
+            } else if (type === 'error') {
+                iconEl.className = "fa-solid fa-circle-exclamation text-red-400";
+            } else {
+                iconEl.className = "fa-solid fa-circle-info text-blue-400";
+            }
+
+            toast.classList.remove('translate-y-20', 'opacity-0', 'pointer-events-none');
+            setTimeout(() => {
+                toast.classList.add('translate-y-20', 'opacity-0', 'pointer-events-none');
+            }, 3500);
+        }
+    </script>
+</body>
+</html>
