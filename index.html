@@ -1030,6 +1030,525 @@ function doPost(e) {
 
     <script>
         // =========================================================================
+        // 1. STATE, DEFAULT DATA & CONFIGURATION
+        // =========================================================================
+        let FIXED_GSHEET_URL = localStorage.getItem('calmette_gsheet_url') || '';
+
+        const DEFAULT_PROCEDURE_TEMPLATES = {
+            arteriographie: {
+                name: "Artériographie Cérébrale Diagnostique (Neuro-intervention)",
+                indication: "Artériographie cérébrale diagnostique",
+                anesthesia: "Anesthésie locale",
+                duration: 120,
+                technique: "Technique : Geste réalisé sous anesthésie locale, échoguidée et DSA, patient en décubitus dorsal\nRésultats :\n- Anesthésie locale Lidocaïne 1% 10cc.\n- Abord fémoral droit par technique de Seldinger avec désilet 5Fr.\n- Artériographie cérébrale. Axes : ACI gauche, ACE gauche, ACP droite, gauche, Vertébrale gauche. Cathétérisme vertébrale droite non-succès.\nCompression manuelle 10mins. Pansement compressif.\n\nConclusion : Artériographie montre une MAV postérieure\nCAT :\n- Surveiller les signes vitaux tous les 2H\n- Retrait du pansement compressif dans 12H",
+                pacsFindings: "- Artère carotide interne gauche : perméable, réseau collatéral leptoméningé.\n- Axe vertébro-basilaire : opacification d'un nidus malformatif pariéto-occipital gauche alimenté par des branches de l'ACP gauche, avec drainage veineux cortical précoce.\n- Sténose serrée de la terminaison carotidienne droite avec aspect de réseau Moyamoya basal.",
+                meds: [
+                    { name: "Paracétamol 1g", usage: "1 comprimé si douleur (max 3x/j)", duration: "Pendant 2-3 jours" },
+                    { name: "Hydratation orale abondante", usage: "1.5 à 2 L / 24h", duration: "Pendant 48 heures" }
+                ],
+                consent: {
+                    title: "Acte : Artériographie cérébrale diagnostique",
+                    nature: "Examen radiologique interventionnel permettant de visualiser les vaisseaux sanguins du cerveau par injection de produit de contraste iodé sous contrôle angiographique (DSA).",
+                    benefits: "Diagnostic anatomique précis des malformations ou lésions vasculaires cérébrales afin d'orienter la prise en charge thérapeutique optimale.",
+                    risks: "- Hématome ou saignement au point de ponction fémorale/radiale.\n- Réaction allergique au produit de contraste iodé ou insuffisance rénale transitoire.\n- Risque thrombo-embolique ou déficit neurologique (< 1%)."
+                }
+            },
+            embolisation_anevrysme: {
+                name: "Embolisation d'Anévrysme Cérébral (Coiling / Stent)",
+                indication: "Embolisation endovasculaire d'anévrysme intracrânien",
+                anesthesia: "Anesthésie générale",
+                duration: 150,
+                technique: "Technique : Geste réalisé sous anesthésie générale, contrôle scopique biplan et DSA, patient en décubitus dorsal.\nRésultats :\n- Abord artériel fémoral droit par technique de Seldinger (désilet 6Fr).\n- Cathétérisme sélectif de l'axe porteur.\n- Microcathétérisme du sac anévrysmal et largage de spires de coiling jusqu'à occlusion satisfaisante.\n- Contrôle angiographique final confirmant la perméabilité des branches adjacentes.\n\nConclusion : Occlusion endovasculaire satisfaisante de l'anévrysme sans complication immédiate.\nCAT :\n- Surveillance en soins intensifs neuro-vasculaires pendant 24H\n- Surveillance du point de ponction et des pouls distaux",
+                pacsFindings: "- Exclusion complète / quasi-complète du sac anévrysmal en fin de procédure.\n- Respect de la perméabilité de l'artère porteuse et des artères perforantes.",
+                meds: [
+                    { name: "Nimodipine", usage: "Selon protocole neuro-vasculaire", duration: "Selon prescription" },
+                    { name: "Antalgique palier I", usage: "1g toutes les 6-8h si besoin", duration: "3 jours" }
+                ],
+                consent: {
+                    title: "Acte : Embolisation d'Anévrysme Cérébral",
+                    nature: "Traitement endovasculaire mini-invasif consistant à occlure le sac anévrysmal à l'aide de micro-spires (coils) ou d'un dispositif intracrânien.",
+                    benefits: "Prévention de la rupture ou re-rupture anévrysmale sans nécessiter de craniotomie ouverte.",
+                    risks: "- Rupture per-opératoire ou hémorragie intracrânienne.\n- Accident vasculaire cérébral ischémique ou vasospasme.\n- Hématome au point de ponction ou réaction au produit de contraste."
+                }
+            },
+            thrombectomie: {
+                name: "Thrombectomie Mécanique (AVC Ischémique Aigu)",
+                indication: "Thrombectomie mécanique pour occlusion artérielle cérébrale aiguë",
+                anesthesia: "Sédation consciente / Anesthésie générale",
+                duration: 90,
+                technique: "Technique : Procédure réalisée en urgence sous contrôle DSA biplan.\nRésultats :\n- Abord fémoral droit 8Fr avec cathéter guide à ballonnet.\n- Aspiration thrombo-aspiration et/ou stent-retriever.\n- Reperfusion artérielle obtenue.\n\nConclusion : Recanalisation vasculaire cérébrale.\nCAT :\n- Transfert en Unité Neuro-Vasculaire (UNV)\n- Contrôle tensionnel strict et TDM cérébral de contrôle à 24H",
+                pacsFindings: "- Occlusion proximale initiale objectivée.\n- Recanalisation finale cotée TICI 2b/3 sans embolie dans un nouveau territoire.",
+                meds: [
+                    { name: "Surveillance UNV", usage: "Monitoring neurologique horaire", duration: "24-48 heures" }
+                ],
+                consent: {
+                    title: "Acte : Thrombectomie Mécanique en Urgence",
+                    nature: "Désobstruction mécanique urgente d'une artère cérébrale bouchée par un caillot sanguin via un cathéter endovasculaire.",
+                    benefits: "Restauration rapide du flux sanguin cérébral afin de limiter les séquelles neurologiques de l'AVC.",
+                    risks: "- Transformation hémorragique intracérébrale.\n- Dissection ou perforation artérielle.\n- Embolie distale, complications liées à l'anesthésie ou au point de ponction."
+                }
+            }
+        };
+
+        const DEFAULT_STAFF_DIRECTORY = {
+            operators: ["DR LAY SOVANN VATHANA"],
+            anesthetists: ["MR Sothea"],
+            nurses: ["Mme Sokha"]
+        };
+
+        let PROCEDURE_TEMPLATES = loadStoredJson('calmette_procedure_templates', DEFAULT_PROCEDURE_TEMPLATES);
+        let STAFF_DIRECTORY = loadStoredJson('calmette_staff_directory', DEFAULT_STAFF_DIRECTORY);
+        let medications = [
+            { name: "Paracétamol 1g", usage: "1 comprimé si douleur", duration: "2-3 jours" }
+        ];
+        let activeTab = 'cro';
+
+        function loadStoredJson(key, fallback) {
+            try {
+                const raw = localStorage.getItem(key);
+                if (!raw) return JSON.parse(JSON.stringify(fallback));
+                const parsed = JSON.parse(raw);
+                return parsed && typeof parsed === 'object' ? parsed : JSON.parse(JSON.stringify(fallback));
+            } catch (e) {
+                return JSON.parse(JSON.stringify(fallback));
+            }
+        }
+
+        function formatFrenchDate(rawDate) {
+            if (!rawDate) return '';
+            const parts = rawDate.split('-');
+            if (parts.length !== 3) return rawDate;
+            return `${parts[2]}/${parts[1]}/${parts[0]}`;
+        }
+
+        // =========================================================================
+        // 2. THEME & TAB SWITCHING
+        // =========================================================================
+        function setTheme(theme) {
+            const isNight = theme === 'night';
+            document.documentElement.classList.toggle('night-theme', isNight);
+            localStorage.setItem('calmette_theme', theme);
+
+            const btnDark = document.getElementById('btnThemeDark');
+            const btnNight = document.getElementById('btnThemeNight');
+            if (btnDark && btnNight) {
+                if (isNight) {
+                    btnNight.className = 'px-2.5 py-1 rounded-md bg-blue-600 text-white shadow-sm flex items-center gap-1.5 transition';
+                    btnDark.className = 'px-2.5 py-1 rounded-md text-slate-400 hover:text-white flex items-center gap-1.5 transition';
+                } else {
+                    btnDark.className = 'px-2.5 py-1 rounded-md bg-blue-600 text-white shadow-sm flex items-center gap-1.5 transition';
+                    btnNight.className = 'px-2.5 py-1 rounded-md text-slate-400 hover:text-white flex items-center gap-1.5 transition';
+                }
+            }
+        }
+
+        function switchTab(tab) {
+            activeTab = tab;
+            const docs = {
+                cro: document.getElementById('docCRO'),
+                pacs: document.getElementById('docPACS'),
+                consent: document.getElementById('docConsent')
+            };
+            const tabs = {
+                cro: document.getElementById('tabCRO'),
+                pacs: document.getElementById('tabPACS'),
+                consent: document.getElementById('tabConsent')
+            };
+
+            const activeCls = 'flex-1 py-2 px-3 rounded-lg text-xs sm:text-sm font-semibold bg-blue-600 text-white shadow-sm transition flex items-center justify-center gap-1.5';
+            const inactiveCls = 'flex-1 py-2 px-3 rounded-lg text-xs sm:text-sm font-semibold text-slate-300 hover:bg-slate-700 transition flex items-center justify-center gap-1.5';
+
+            Object.keys(docs).forEach((key) => {
+                if (docs[key]) docs[key].classList.toggle('hidden', key !== tab);
+                if (tabs[key]) tabs[key].className = key === tab ? activeCls : inactiveCls;
+            });
+
+            const pacsToolbar = document.getElementById('pacsToolbar');
+            if (pacsToolbar) {
+                pacsToolbar.classList.toggle('hidden', tab !== 'pacs');
+            }
+        }
+
+        // =========================================================================
+        // 3. TEMPLATES, STAFF & PROCEDURE MANAGER
+        // =========================================================================
+        function populateProcedureDropdown() {
+            const select = document.getElementById('procedureTemplate');
+            if (!select) return;
+            const prevVal = select.value;
+            select.innerHTML = '';
+
+            Object.keys(PROCEDURE_TEMPLATES).forEach((key) => {
+                const tpl = PROCEDURE_TEMPLATES[key];
+                const opt = document.createElement('option');
+                opt.value = key;
+                opt.textContent = tpl.name || key;
+                select.appendChild(opt);
+            });
+
+            if (prevVal && PROCEDURE_TEMPLATES[prevVal]) {
+                select.value = prevVal;
+            }
+        }
+
+        function applyProcedureTemplate(showFeedback = true) {
+            const select = document.getElementById('procedureTemplate');
+            if (!select) return;
+            const key = select.value;
+            const tpl = PROCEDURE_TEMPLATES[key];
+            if (!tpl) return;
+
+            if (tpl.indication !== undefined) document.getElementById('indication').value = tpl.indication;
+            if (tpl.anesthesia !== undefined) document.getElementById('anesthesia').value = tpl.anesthesia;
+            if (tpl.duration !== undefined) document.getElementById('duration').value = tpl.duration;
+            if (tpl.technique !== undefined) document.getElementById('techniqueText').value = tpl.technique;
+            if (tpl.pacsFindings !== undefined) document.getElementById('pacsExtraFindings').value = tpl.pacsFindings;
+
+            if (Array.isArray(tpl.meds) && tpl.meds.length > 0) {
+                medications = tpl.meds.map(m => ({
+                    name: m.name || '',
+                    usage: m.usage || '',
+                    duration: m.duration || ''
+                }));
+                renderMedications();
+            }
+
+            applyConsentFromTemplate(tpl);
+            updatePreview();
+
+            if (showFeedback) {
+                showToast(`Template "${tpl.name || key}" applied`, 'info');
+            }
+        }
+
+        function applyConsentFromTemplate(tpl) {
+            if (!tpl) return;
+            const consent = tpl.consent || {};
+            const titleEl = document.getElementById('c_procedureTitle');
+            const natureEl = document.getElementById('c_natureText');
+            const benefitsEl = document.getElementById('c_benefitsText');
+            const risksEl = document.getElementById('c_risksText');
+
+            if (titleEl) titleEl.textContent = consent.title || `Acte : ${tpl.indication || tpl.name || ''}`;
+            if (natureEl) natureEl.textContent = consent.nature || '';
+            if (benefitsEl) benefitsEl.textContent = consent.benefits || '';
+            if (risksEl) risksEl.textContent = consent.risks || '';
+        }
+
+        function populateStaffDatalists() {
+            const fillList = (id, items) => {
+                const dl = document.getElementById(id);
+                if (!dl) return;
+                dl.innerHTML = '';
+                (items || []).forEach((person) => {
+                    const opt = document.createElement('option');
+                    opt.value = person;
+                    dl.appendChild(opt);
+                });
+            };
+            fillList('listOperators', STAFF_DIRECTORY.operators);
+            fillList('listAnesthetists', STAFF_DIRECTORY.anesthetists);
+            fillList('listNurses', STAFF_DIRECTORY.nurses);
+        }
+
+        function openProcedureManager() {
+            const modal = document.getElementById('procedureManagerModal');
+            if (!modal) return;
+            renderProcedureManagerList();
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+        }
+
+        function closeProcedureManager() {
+            const modal = document.getElementById('procedureManagerModal');
+            if (!modal) return;
+            modal.classList.add('hidden');
+            modal.classList.remove('flex');
+        }
+
+        function renderProcedureManagerList() {
+            const container = document.getElementById('procedureListContainer');
+            if (!container) return;
+            container.innerHTML = '';
+
+            const keys = Object.keys(PROCEDURE_TEMPLATES);
+            if (keys.length === 0) {
+                container.innerHTML = '<div class="text-xs text-slate-400 py-4 text-center">No procedure templates saved yet.</div>';
+                return;
+            }
+
+            keys.forEach((key) => {
+                const tpl = PROCEDURE_TEMPLATES[key];
+                const row = document.createElement('div');
+                row.className = 'flex items-center justify-between gap-3 bg-slate-900/70 border border-slate-700 rounded-lg p-3';
+
+                const info = document.createElement('div');
+                info.className = 'min-w-0';
+                info.innerHTML = `
+                    <div class="font-semibold text-slate-100 text-xs truncate">${escapeHtml(tpl.name || key)}</div>
+                    <div class="text-[11px] text-slate-400 truncate">${escapeHtml(tpl.indication || '')} • ${escapeHtml(String(tpl.duration || 60))} mins</div>
+                `;
+
+                const actions = document.createElement('div');
+                actions.className = 'flex items-center gap-2 shrink-0';
+
+                const btnUse = document.createElement('button');
+                btnUse.type = 'button';
+                btnUse.className = 'bg-blue-600 hover:bg-blue-500 text-white px-2.5 py-1 rounded text-xs font-medium';
+                btnUse.textContent = 'Load';
+                btnUse.onclick = () => {
+                    document.getElementById('procedureTemplate').value = key;
+                    applyProcedureTemplate(true);
+                    closeProcedureManager();
+                };
+
+                const btnDelete = document.createElement('button');
+                btnDelete.type = 'button';
+                btnDelete.className = 'bg-slate-700 hover:bg-red-600 text-slate-200 px-2.5 py-1 rounded text-xs font-medium transition';
+                btnDelete.innerHTML = '<i class="fa-solid fa-trash"></i>';
+                btnDelete.onclick = () => {
+                    if (Object.keys(PROCEDURE_TEMPLATES).length <= 1) {
+                        showToast('At least one procedure template is required.', 'warning');
+                        return;
+                    }
+                    delete PROCEDURE_TEMPLATES[key];
+                    localStorage.setItem('calmette_procedure_templates', JSON.stringify(PROCEDURE_TEMPLATES));
+                    populateProcedureDropdown();
+                    renderProcedureManagerList();
+                    showToast('Procedure template deleted.', 'info');
+                };
+
+                actions.appendChild(btnUse);
+                actions.appendChild(btnDelete);
+                row.appendChild(info);
+                row.appendChild(actions);
+                container.appendChild(row);
+            });
+        }
+
+        function addNewProcedurePrompt() {
+            const container = document.getElementById('procedureListContainer');
+            if (!container) return;
+            if (document.getElementById('newProcedureInlineForm')) return;
+
+            const form = document.createElement('div');
+            form.id = 'newProcedureInlineForm';
+            form.className = 'bg-slate-900 border border-blue-500/60 rounded-xl p-3 space-y-2.5 mb-3';
+            form.innerHTML = `
+                <div class="text-xs font-bold text-blue-300">Save Current Form as New Procedure Template</div>
+                <input type="text" id="newProcName" placeholder="Template display name (e.g. Embolisation MAV)" class="theme-input w-full p-2 bg-slate-950 border border-slate-600 text-slate-100 rounded text-xs">
+                <div class="flex justify-end gap-2">
+                    <button type="button" id="btnCancelNewProc" class="px-3 py-1 rounded bg-slate-700 hover:bg-slate-600 text-xs text-slate-200">Cancel</button>
+                    <button type="button" id="btnSaveNewProc" class="px-3 py-1 rounded bg-emerald-600 hover:bg-emerald-500 text-xs text-white font-semibold">Save Template</button>
+                </div>
+            `;
+            container.prepend(form);
+
+            document.getElementById('btnCancelNewProc').onclick = () => form.remove();
+            document.getElementById('btnSaveNewProc').onclick = () => {
+                const name = document.getElementById('newProcName').value.trim();
+                if (!name) {
+                    showToast('Please enter a procedure template name.', 'warning');
+                    return;
+                }
+                const key = name.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '') || ('proc_' + Date.now());
+                PROCEDURE_TEMPLATES[key] = {
+                    name,
+                    indication: document.getElementById('indication').value,
+                    anesthesia: document.getElementById('anesthesia').value,
+                    duration: Number(document.getElementById('duration').value) || 60,
+                    technique: document.getElementById('techniqueText').value,
+                    pacsFindings: document.getElementById('pacsExtraFindings').value,
+                    meds: medications.map(m => ({ ...m })),
+                    consent: {
+                        title: `Acte : ${document.getElementById('indication').value || name}`,
+                        nature: document.getElementById('c_natureText')?.textContent || '',
+                        benefits: document.getElementById('c_benefitsText')?.textContent || '',
+                        risks: document.getElementById('c_risksText')?.textContent || ''
+                    }
+                };
+                localStorage.setItem('calmette_procedure_templates', JSON.stringify(PROCEDURE_TEMPLATES));
+                populateProcedureDropdown();
+                document.getElementById('procedureTemplate').value = key;
+                renderProcedureManagerList();
+                showToast(`Saved template "${name}"`, 'success');
+            };
+        }
+
+        // =========================================================================
+        // 4. MEDICATIONS, PACS COPY & GOOGLE SHEETS MODAL
+        // =========================================================================
+        function renderMedications() {
+            const list = document.getElementById('medicationsList');
+            if (!list) return;
+            list.innerHTML = '';
+
+            medications.forEach((med, idx) => {
+                const row = document.createElement('div');
+                row.className = 'grid grid-cols-12 gap-2 items-center';
+
+                const nameInput = document.createElement('input');
+                nameInput.type = 'text';
+                nameInput.placeholder = 'Médicament';
+                nameInput.value = med.name;
+                nameInput.className = 'theme-input col-span-4 p-2 bg-slate-900 border border-slate-600 text-slate-100 rounded-lg text-xs';
+                nameInput.oninput = (e) => {
+                    medications[idx].name = e.target.value;
+                    updatePreview();
+                };
+
+                const usageInput = document.createElement('input');
+                usageInput.type = 'text';
+                usageInput.placeholder = "Mode d'emploi";
+                usageInput.value = med.usage;
+                usageInput.className = 'theme-input col-span-4 p-2 bg-slate-900 border border-slate-600 text-slate-100 rounded-lg text-xs';
+                usageInput.oninput = (e) => {
+                    medications[idx].usage = e.target.value;
+                    updatePreview();
+                };
+
+                const durInput = document.createElement('input');
+                durInput.type = 'text';
+                durInput.placeholder = 'Durée';
+                durInput.value = med.duration;
+                durInput.className = 'theme-input col-span-3 p-2 bg-slate-900 border border-slate-600 text-slate-100 rounded-lg text-xs';
+                durInput.oninput = (e) => {
+                    medications[idx].duration = e.target.value;
+                    updatePreview();
+                };
+
+                const delBtn = document.createElement('button');
+                delBtn.type = 'button';
+                delBtn.className = 'col-span-1 p-2 text-slate-400 hover:text-red-400 transition text-xs';
+                delBtn.innerHTML = '<i class="fa-solid fa-trash"></i>';
+                delBtn.onclick = () => {
+                    medications.splice(idx, 1);
+                    renderMedications();
+                    updatePreview();
+                };
+
+                row.appendChild(nameInput);
+                row.appendChild(usageInput);
+                row.appendChild(durInput);
+                row.appendChild(delBtn);
+                list.appendChild(row);
+            });
+        }
+
+        function addMedRow() {
+            medications.push({ name: '', usage: '', duration: '' });
+            renderMedications();
+            updatePreview();
+        }
+
+        function copyPacsReportText() {
+            const patientName = document.getElementById('patientName').value;
+            const patientId = document.getElementById('patientId').value || '—';
+            const ageSex = `${document.getElementById('patientAge').value} / ${document.getElementById('patientSex').value}`;
+            const frDate = formatFrenchDate(document.getElementById('opDate').value);
+            const opTime = document.getElementById('opTime').value;
+            const surgeon = document.getElementById('surgeon').value;
+
+            const sections = [
+                `COMPTE-RENDU D'ACTE INTERVENTIONNEL (PACS)`,
+                `Patient : ${patientName} | ID/HN : ${patientId} | Âge/Sexe : ${ageSex}`,
+                `Date : ${frDate} ${opTime} | Opérateur : ${surgeon}`,
+                ''
+            ];
+
+            if (document.getElementById('chkPacsIndication').checked) {
+                sections.push(`EXAMEN RÉALISÉ / INDICATION :\n${document.getElementById('indication').value || '—'}\n`);
+            }
+            if (document.getElementById('chkPacsDiagPre').checked) {
+                sections.push(`RENSEIGNEMENTS CLINIQUES :\n${document.getElementById('diagPre').value || '—'}\n`);
+            }
+            if (document.getElementById('chkPacsAnesthesia').checked) {
+                const anesth = document.getElementById('anesthesia').value || 'Non précisée';
+                const dur = document.getElementById('duration').value || '0';
+                sections.push(`MODALITÉS TECHNIQUES & ANESTHÉSIE :\n${anesth} — Durée : ${dur} mins\n`);
+            }
+            if (document.getElementById('chkPacsTechnique').checked) {
+                sections.push(`PROTOCOLE & RÉSULTATS :\n${document.getElementById('techniqueText').value || '—'}\n`);
+            }
+            const extraText = document.getElementById('pacsExtraFindings').value;
+            if (document.getElementById('chkPacsExtra').checked && extraText.trim()) {
+                sections.push(`DÉTAILS RADIOLOGIQUES & ANALYSE ANGIOGRAPHIQUE :\n${extraText}\n`);
+            }
+            const matText = document.getElementById('materialInserted').value;
+            if (document.getElementById('chkPacsMaterial').checked && matText.trim()) {
+                sections.push(`MATÉRIEL UTILISÉ / IMPLANTÉ :\n${matText}\n`);
+            }
+            if (document.getElementById('chkPacsDiagPer').checked) {
+                sections.push(`CONCLUSION / SYNTHÈSE DIAGNOSTIQUE :\n${document.getElementById('diagPer').value || '—'}\n`);
+            }
+
+            const text = sections.join('\n').trim();
+            if (navigator.clipboard && navigator.clipboard.writeText) {
+                navigator.clipboard.writeText(text)
+                    .then(() => showToast('PACS report copied to clipboard!', 'success'))
+                    .catch(() => fallbackCopyText(text));
+            } else {
+                fallbackCopyText(text);
+            }
+        }
+
+        function fallbackCopyText(text) {
+            const ta = document.createElement('textarea');
+            ta.value = text;
+            ta.style.position = 'fixed';
+            ta.style.opacity = '0';
+            document.body.appendChild(ta);
+            ta.select();
+            try {
+                document.execCommand('copy');
+                showToast('PACS report copied to clipboard!', 'success');
+            } catch (e) {
+                showToast('Could not copy text to clipboard.', 'error');
+            }
+            document.body.removeChild(ta);
+        }
+
+        function openSheetModal() {
+            const modal = document.getElementById('sheetModal');
+            const input = document.getElementById('sheetWebAppUrl');
+            if (input) input.value = FIXED_GSHEET_URL;
+            if (modal) {
+                modal.classList.remove('hidden');
+                modal.classList.add('flex');
+            }
+        }
+
+        function closeSheetModal() {
+            const modal = document.getElementById('sheetModal');
+            if (modal) {
+                modal.classList.add('hidden');
+                modal.classList.remove('flex');
+            }
+        }
+
+        function saveSheetUrl() {
+            const input = document.getElementById('sheetWebAppUrl');
+            const url = input ? input.value.trim() : '';
+            FIXED_GSHEET_URL = url;
+            localStorage.setItem('calmette_gsheet_url', url);
+            closeSheetModal();
+            showToast(url ? 'Google Sheets Web App URL saved!' : 'Google Sheets URL cleared.', 'success');
+        }
+
+        function copyAppsScript() {
+            const codeEl = document.getElementById('appsScriptCode');
+            if (!codeEl) return;
+            const code = codeEl.value;
+            if (navigator.clipboard && navigator.clipboard.writeText) {
+                navigator.clipboard.writeText(code)
+                    .then(() => showToast('Apps Script code copied!', 'success'))
+                    .catch(() => fallbackCopyText(code));
+            } else {
+                fallbackCopyText(code);
+            }
+        }
+
+        // =========================================================================
         // 5. GOOGLE SHEETS BACKEND INTEGRATION (FIXED URL + JSONP FALLBACK)
         // =========================================================================
         function setSheetLoadingBox(visible, subtext = "Syncing procedure templates & staff...") {
@@ -1094,6 +1613,13 @@ function doPost(e) {
         }
 
         async function syncFromGoogleSheet(showFeedback = true) {
+            if (!FIXED_GSHEET_URL) {
+                if (showFeedback) {
+                    openSheetModal();
+                    showToast("Configure your Google Apps Script Web App URL to sync.", "info");
+                }
+                return;
+            }
             const btn = document.getElementById('btnSyncSheet');
             const origHtml = btn ? btn.innerHTML : '';
             if (btn) {
@@ -1138,6 +1664,11 @@ function doPost(e) {
         }
 
         async function saveToGoogleSheet() {
+            if (!FIXED_GSHEET_URL) {
+                openSheetModal();
+                showToast("Configure your Google Apps Script Web App URL to save.", "info");
+                return;
+            }
             const btn = document.getElementById('btnSaveSheet');
             const originalHtml = btn.innerHTML;
             btn.disabled = true;
@@ -1395,6 +1926,35 @@ function doPost(e) {
                 toast.classList.add('translate-y-20', 'opacity-0', 'pointer-events-none');
             }, 3500);
         }
+
+        // =========================================================================
+        // 6. INITIALIZATION ON PAGE LOAD
+        // =========================================================================
+        document.addEventListener('DOMContentLoaded', () => {
+            const savedTheme = localStorage.getItem('calmette_theme') || 'dark';
+            setTheme(savedTheme);
+
+            const opDateEl = document.getElementById('opDate');
+            if (opDateEl && !opDateEl.value) {
+                const now = new Date();
+                const yyyy = now.getFullYear();
+                const mm = String(now.getMonth() + 1).padStart(2, '0');
+                const dd = String(now.getDate()).padStart(2, '0');
+                opDateEl.value = `${yyyy}-${mm}-${dd}`;
+            }
+
+            populateProcedureDropdown();
+            populateStaffDatalists();
+
+            const firstKey = document.getElementById('procedureTemplate')?.value;
+            if (firstKey && PROCEDURE_TEMPLATES[firstKey]) {
+                applyConsentFromTemplate(PROCEDURE_TEMPLATES[firstKey]);
+            }
+
+            renderMedications();
+            toggleRepresentativeFields();
+            updatePreview();
+        });
     </script>
 </body>
 </html>
