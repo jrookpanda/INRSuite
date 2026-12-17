@@ -252,7 +252,7 @@
 
             <!-- Zone 3: Actions -->
             <div class="flex items-center gap-2 shrink-0">
-                <button onclick="syncFromGoogleSheet(true)" id="btnSyncSheet" class="h-9 px-3 rounded-lg text-xs font-medium app-surface-elevated border border-slate-200 dark:border-slate-700/80 text-emerald-700 dark:text-emerald-300 hover:border-emerald-500/60 transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0" title="Pull latest procedures and staff from Google Sheet">
+                <button onclick="syncFromGoogleSheet(true)" id="btnSyncSheet" class="h-9 px-3 rounded-lg text-xs font-medium app-surface-elevated border border-slate-200 dark:border-slate-700/80 text-emerald-700 dark:text-emerald-300 hover:border-emerald-500/60 transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0" title="Pull latest procedures, staff, and saved patients from Google Sheet">
                     <i class="fa-solid fa-rotate text-[11px]"></i>
                     <span class="hidden sm:inline">Sync Data</span>
                 </button>
@@ -318,25 +318,32 @@
         <!-- LEFT PANEL: Clinical Entry Form -->
         <aside class="no-print lg:col-span-5 lg:h-full lg:overflow-y-auto border-b lg:border-b-0 lg:border-r border-slate-200 dark:border-slate-800/90 p-4 sm:p-5 space-y-5">
 
-            <!-- Procedure Template Selector -->
-            <div class="app-surface border rounded-xl p-4 space-y-2.5">
-                <div class="flex items-center justify-between gap-2">
-                    <label for="procedureTemplate" class="text-xs font-semibold text-sky-700 dark:text-sky-400 tracking-wide">
-                        Procedure Template
-                    </label>
-                    <div class="flex items-center gap-2">
-                        <button type="button" onclick="resetFormFields()" class="text-xs text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 px-2 py-1 rounded transition-colors whitespace-nowrap" title="Reset patient fields">
-                            Clear Patient
-                        </button>
-                        <button type="button" onclick="openProcedureManager()" class="text-xs app-surface-elevated hover:bg-slate-200/70 dark:hover:bg-slate-700/80 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700/80 px-2.5 py-1 rounded-md font-medium flex items-center gap-1.5 transition-colors whitespace-nowrap">
+            <!-- Patient Records & Procedure Template -->
+            <div class="app-surface border rounded-xl divide-y divide-slate-200 dark:divide-slate-800/90">
+                <div class="p-4 flex items-center gap-2">
+                    <button type="button" id="btnLoadPatient" onclick="openPatientLoader()" class="flex-1 h-10 px-4 rounded-lg text-xs font-semibold bg-sky-600/10 dark:bg-sky-500/15 hover:bg-sky-600/20 dark:hover:bg-sky-500/25 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-800/70 transition-colors flex items-center justify-center gap-2 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500" title="Load a previously saved patient record">
+                        <i class="fa-solid fa-folder-open text-xs"></i>
+                        <span>Load Patient</span>
+                        <span id="savedPatientsCount" class="font-normal text-sky-700/80 dark:text-sky-300/80 tabular-nums"></span>
+                    </button>
+                    <button type="button" onclick="resetFormFields()" class="h-10 px-3.5 rounded-lg text-xs font-medium app-surface-elevated hover:bg-slate-200/70 dark:hover:bg-slate-700/80 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700/80 transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500" title="Clear patient identity fields">
+                        Clear Patient
+                    </button>
+                </div>
+                <div class="p-4 space-y-2.5">
+                    <div class="flex items-center justify-between gap-2">
+                        <label for="procedureTemplate" class="text-xs font-semibold text-slate-700 dark:text-slate-300 tracking-wide">
+                            Procedure Template
+                        </label>
+                        <button type="button" onclick="openProcedureManager()" class="text-xs app-surface-elevated hover:bg-slate-200/70 dark:hover:bg-slate-700/80 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700/80 px-2.5 py-1 rounded-md font-medium flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0">
                             <i class="fa-solid fa-sliders text-[10px]"></i>
                             <span>Manage</span>
                         </button>
                     </div>
+                    <select id="procedureTemplate" onchange="applyProcedureTemplate()" class="app-input w-full h-10 px-3 border rounded-lg text-sm font-medium">
+                        <!-- Populated dynamically -->
+                    </select>
                 </div>
-                <select id="procedureTemplate" onchange="applyProcedureTemplate()" class="app-input w-full h-10 px-3 border rounded-lg text-sm font-medium">
-                    <!-- Populated dynamically -->
-                </select>
             </div>
 
             <!-- Unified Form Sections (Hairline Dividers, Single Surface) -->
@@ -1099,16 +1106,91 @@ function doGet(e) {
     }
   }
   
-  return ContentService.createTextOutput(JSON.stringify({
+  // Read Saved Patient Reports from the first non-system sheet (newest first, up to 500)
+  var allSheets = ss.getSheets();
+  var regSheet = allSheets[0];
+  for (var s = 0; s < allSheets.length; s++) {
+    var sName = allSheets[s].getName();
+    if (sName !== "Templates" && sName !== "Staff") {
+      regSheet = allSheets[s];
+      break;
+    }
+  }
+  var records = [];
+  if (regSheet && regSheet.getLastRow() > 1) {
+    var regRows = regSheet.getDataRange().getDisplayValues();
+    var startRow = Math.max(1, regRows.length - 500);
+    for (var k = regRows.length - 1; k >= startRow; k--) {
+      var row = regRows[k];
+      if (!row[1] && !row[2] && !row[5]) continue;
+      records.push({
+        id: "sheet_row_" + (k + 1),
+        timestamp: row[0] || "",
+        refNumber: row[1] || "",
+        patientId: row[2] || "",
+        opDate: row[3] || "",
+        opTime: row[4] || "",
+        patientName: row[5] || "",
+        patientAge: row[6] || "",
+        patientSex: row[7] || "",
+        nombreK: row[8] || "",
+        diagPre: row[9] || "",
+        diagPer: row[10] || "",
+        indication: row[11] || "",
+        surgeryType: row[12] || "",
+        duration: row[13] || "",
+        anesthesia: row[14] || "",
+        bloodLoss: row[15] || "",
+        surgeon: row[16] || "",
+        surgAssist: row[17] || "",
+        anesthetist: row[18] || "",
+        anesthAssist: row[19] || "",
+        scrubNurse: row[20] || "",
+        circulatingNurse: row[21] || "",
+        techniqueText: row[22] || "",
+        materialInserted: row[23] || "",
+        bilansPerOp: row[24] || "",
+        imagesText: row[25] || "",
+        instrumentsCount: row[26] || "",
+        complicationsPred: row[27] || "",
+        medicationsSummary: row[28] || "",
+        pacsExtraFindings: row[29] || "",
+        templateKey: row[30] || "",
+        consentSignatory: row[31] || "",
+        repName: row[32] || "",
+        repRelation: row[33] || "",
+        repReason: row[34] || ""
+      });
+    }
+  }
+
+  var jsonOutput = JSON.stringify({
     status: "success",
     templates: templates,
-    staff: staff
-  })).setMimeType(ContentService.MimeType.JSON);
+    staff: staff,
+    records: records
+  });
+  var cb = e && e.parameter && e.parameter.callback ? e.parameter.callback.toString() : "";
+  if (cb && /^[a-zA-Z0-9_$.]+$/.test(cb)) {
+    return ContentService.createTextOutput(cb + "(" + jsonOutput + ");")
+      .setMimeType(ContentService.MimeType.JAVASCRIPT);
+  }
+  return ContentService.createTextOutput(jsonOutput)
+    .setMimeType(ContentService.MimeType.JSON);
 }
 
-// 2. SAVE OPERATIVE REPORT TO FIRST SHEET (POST)
+// 2. SAVE OPERATIVE REPORT TO FIRST NON-SYSTEM SHEET (POST)
 function doPost(e) {
-  var sheet = SpreadsheetApp.getActiveSpreadsheet().getSheets()[0];
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var allSheets = ss.getSheets();
+  var sheet = allSheets[0];
+  for (var s = 0; s < allSheets.length; s++) {
+    var sName = allSheets[s].getName();
+    if (sName !== "Templates" && sName !== "Staff") {
+      sheet = allSheets[s];
+      break;
+    }
+  }
   var data = JSON.parse(e.postData.contents);
   
   if (sheet.getLastRow() === 0) {
@@ -1118,7 +1200,8 @@ function doPost(e) {
       "Duration (min)", "Anesthesia", "Blood Loss (ml)", "Operator", "Op Assist", 
       "Anesthetist", "Anesth Assist", "Scrub Nurse", "Circulating Nurse", 
       "Technique & Conclusion", "Material", "Labs", "Images", "Gauze Count", 
-      "Predicted Complications", "Medications"
+      "Predicted Complications", "Medications", "PACS Findings", "Template Key",
+      "Signatory Mode", "Rep Name", "Rep Relation", "Rep Reason"
     ]);
   }
   
@@ -1129,7 +1212,9 @@ function doPost(e) {
     data.bloodLoss, data.surgeon, data.surgAssist, data.anesthetist, 
     data.anesthAssist, data.scrubNurse, data.circulatingNurse, 
     data.techniqueText, data.materialInserted, data.bilansPerOp, 
-    data.imagesText, data.instrumentsCount, data.complicationsPred, data.medicationsSummary
+    data.imagesText, data.instrumentsCount, data.complicationsPred, data.medicationsSummary,
+    data.pacsExtraFindings || "", data.templateKey || "", data.consentSignatory || "patient",
+    data.repName || "", data.repRelation || "", data.repReason || ""
   ]);
   
   return ContentService.createTextOutput(JSON.stringify({"status": "success"}))
@@ -1171,11 +1256,73 @@ function doPost(e) {
         </div>
     </div>
 
+    <!-- ========================================================= -->
+    <!-- LOAD SAVED PATIENT MODAL                                  -->
+    <!-- ========================================================= -->
+    <div id="patientLoaderModal" role="dialog" aria-modal="true" aria-labelledby="patientLoaderTitle" onclick="if (event.target === this) closePatientLoader()" class="no-print fixed inset-0 bg-slate-900/50 dark:bg-black/75 backdrop-blur-sm hidden items-center justify-center z-50 p-4">
+        <div class="app-surface rounded-2xl max-w-3xl w-full shadow-2xl border overflow-hidden flex flex-col max-h-[88vh]">
+            <div class="px-6 py-4 app-surface-elevated flex items-center justify-between gap-3 border-b border-slate-200 dark:border-slate-800 shrink-0">
+                <h3 id="patientLoaderTitle" class="font-semibold text-sm sm:text-base text-slate-900 dark:text-slate-100 flex items-center gap-2">
+                    <i class="fa-solid fa-folder-open text-sky-600 dark:text-sky-400"></i>
+                    <span>Load Saved Patient</span>
+                </h3>
+                <div class="flex items-center gap-2 shrink-0">
+                    <button type="button" id="btnRefreshPatients" onclick="refreshPatientRecordsFromSheet(true)" class="h-9 px-3 rounded-lg text-xs font-medium app-surface border border-slate-200 dark:border-slate-700/80 text-emerald-700 dark:text-emerald-300 hover:border-emerald-500/60 transition-colors flex items-center gap-1.5 whitespace-nowrap">
+                        <i class="fa-solid fa-rotate text-[11px]"></i>
+                        <span>Refresh Sheet</span>
+                    </button>
+                    <button type="button" onclick="closePatientLoader()" class="w-9 h-9 rounded-lg flex items-center justify-center text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200/60 dark:hover:bg-slate-800 transition-colors" aria-label="Close modal">
+                        <i class="fa-solid fa-xmark text-base"></i>
+                    </button>
+                </div>
+            </div>
+
+            <div class="px-6 py-3.5 border-b border-slate-200 dark:border-slate-800 space-y-3 shrink-0">
+                <div class="flex flex-col sm:flex-row sm:items-center gap-2.5">
+                    <div class="relative flex-1">
+                        <i class="fa-solid fa-magnifying-glass text-xs text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+                        <input type="text" id="patientSearchInput" oninput="renderPatientRecordsList()" placeholder="Search by patient name, ID / HN, ref no., diagnosis, or operator..." class="app-input w-full h-10 pl-9 pr-9 border rounded-lg text-xs sm:text-sm">
+                        <button type="button" id="btnClearPatientSearch" onclick="clearPatientSearch()" class="hidden absolute right-2 top-1/2 -translate-y-1/2 w-7 h-7 rounded items-center justify-center text-slate-400 hover:text-slate-700 dark:hover:text-slate-200" aria-label="Clear search">
+                            <i class="fa-solid fa-xmark text-xs"></i>
+                        </button>
+                    </div>
+                    <div class="flex items-center app-surface-elevated border border-slate-200 dark:border-slate-800 rounded-lg p-0.5 text-xs font-medium shrink-0 self-start sm:self-auto" role="group" aria-label="Filter patient source">
+                        <button type="button" id="filterSrcAll" onclick="setPatientSourceFilter('all')" class="px-3 py-1.5 rounded-md bg-sky-600 text-white transition-colors whitespace-nowrap">All</button>
+                        <button type="button" id="filterSrcSheet" onclick="setPatientSourceFilter('sheet')" class="px-3 py-1.5 rounded-md text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white transition-colors whitespace-nowrap">Google Sheet</button>
+                        <button type="button" id="filterSrcLocal" onclick="setPatientSourceFilter('local')" class="px-3 py-1.5 rounded-md text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white transition-colors whitespace-nowrap">Local</button>
+                    </div>
+                </div>
+                <div class="flex items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400">
+                    <span id="patientRecordsMeta" class="tabular-nums">0 records</span>
+                    <span id="patientRecordsErrorInline" class="hidden text-amber-700 dark:text-amber-300 truncate"></span>
+                </div>
+            </div>
+
+            <div id="patientSheetNotice" class="hidden px-6 py-2.5 app-surface-elevated border-b border-slate-200 dark:border-slate-800 text-xs text-slate-600 dark:text-slate-300 flex flex-wrap items-center justify-between gap-2 shrink-0">
+                <span>Your Google Sheet script returned templates and staff only. Redeploy the updated script to also load past rows from your spreadsheet.</span>
+                <button type="button" onclick="closePatientLoader(); openSheetModal();" class="text-sky-700 dark:text-sky-400 hover:underline underline-offset-4 font-semibold whitespace-nowrap">
+                    Open Script
+                </button>
+            </div>
+
+            <div id="patientRecordsContainer" class="flex-1 overflow-y-auto divide-y divide-slate-200 dark:divide-slate-800/80 min-h-[260px]">
+                <!-- Populated dynamically -->
+            </div>
+        </div>
+    </div>
+
     <script>
         // =========================================================================
         // 1. STATE, DEFAULT DATA & CONFIGURATION
         // =========================================================================
-        const HARDCODED_GSHEET_URL = "https://script.google.com/macros/s/AKfycbwPpQ6JpIbRfaeIAXHtWn7HcXvWeS6pRac9tXGpVZyh95HZImzvJM_yTqDf0oeMWiXy/exec";
+        const HARDCODED_GSHEET_URL = "https://script.google.com/macros/s/AKfycbynsZrh4y0oOzbpm9m8Fg1ZgVMTxHKHPNfLFJ87JnuA9t8ySRqj8rOAmUEHSpichSbS/exec";
+        const LEGACY_GSHEET_URLS = [
+            "https://script.google.com/macros/s/AKfycbwPpQ6JpIbRfaeIAXHtWn7HcXvWeS6pRac9tXGpVZyh95HZImzvJM_yTqDf0oeMWiXy/exec"
+        ];
+        const storedSheetUrl = localStorage.getItem('calmette_gsheet_url');
+        if (storedSheetUrl && (LEGACY_GSHEET_URLS.includes(storedSheetUrl) || storedSheetUrl === HARDCODED_GSHEET_URL)) {
+            localStorage.removeItem('calmette_gsheet_url');
+        }
         let FIXED_GSHEET_URL = localStorage.getItem('calmette_gsheet_url') || HARDCODED_GSHEET_URL;
 
         const DEFAULT_PROCEDURE_TEMPLATES = {};
@@ -1188,6 +1335,15 @@ function doPost(e) {
 
         let PROCEDURE_TEMPLATES = loadStoredJson('calmette_procedure_templates', DEFAULT_PROCEDURE_TEMPLATES);
         let STAFF_DIRECTORY = loadStoredJson('calmette_staff_directory', DEFAULT_STAFF_DIRECTORY);
+        let LOCAL_PATIENT_RECORDS = loadStoredArray('calmette_patient_records');
+        let SHEET_PATIENT_RECORDS = loadStoredArray('calmette_sheet_records_cache');
+        let sheetSupportsRecords = null;
+        let isRefreshingPatients = false;
+        let patientLoadError = '';
+        let patientSourceFilter = 'all';
+        let activeLoadedRecordId = null;
+        let pendingDeleteRecordId = null;
+        let pendingDeleteTimer = null;
         let medications = [];
         let activeTab = 'cro';
         let a4ScaleMode = 'fit';
@@ -1200,6 +1356,17 @@ function doPost(e) {
                 return parsed && typeof parsed === 'object' ? parsed : JSON.parse(JSON.stringify(fallback));
             } catch (e) {
                 return JSON.parse(JSON.stringify(fallback));
+            }
+        }
+
+        function loadStoredArray(key) {
+            try {
+                const raw = localStorage.getItem(key);
+                if (!raw) return [];
+                const parsed = JSON.parse(raw);
+                return Array.isArray(parsed) ? parsed : [];
+            } catch (e) {
+                return [];
             }
         }
 
@@ -1335,6 +1502,7 @@ function doPost(e) {
             document.getElementById('patientSex').value = '';
             document.getElementById('repName').value = '';
             document.getElementById('repRelation').value = '';
+            activeLoadedRecordId = null;
             setSignatoryMode('patient');
             updatePreview();
             showToast('Patient identity fields cleared.', 'info');
@@ -1718,7 +1886,12 @@ function doPost(e) {
             const input = document.getElementById('sheetWebAppUrl');
             const url = input ? input.value.trim() : '';
             FIXED_GSHEET_URL = url || HARDCODED_GSHEET_URL;
-            localStorage.setItem('calmette_gsheet_url', FIXED_GSHEET_URL);
+            if (!url || url === HARDCODED_GSHEET_URL) {
+                localStorage.removeItem('calmette_gsheet_url');
+            } else {
+                localStorage.setItem('calmette_gsheet_url', FIXED_GSHEET_URL);
+            }
+            sheetSupportsRecords = null;
             closeSheetModal();
             showToast('Google Sheets Web App URL saved!', 'success');
         }
@@ -1800,6 +1973,48 @@ function doPost(e) {
             });
         }
 
+        function applySyncedSheetPayload(data) {
+            if (data.templates && Object.keys(data.templates).length > 0) {
+                PROCEDURE_TEMPLATES = data.templates;
+                localStorage.setItem('calmette_procedure_templates', JSON.stringify(PROCEDURE_TEMPLATES));
+                populateProcedureDropdown();
+            }
+            if (data.staff) {
+                STAFF_DIRECTORY = {
+                    operators: data.staff.operators || [],
+                    anesthetists: data.staff.anesthetists || [],
+                    nurses: data.staff.nurses || []
+                };
+                localStorage.setItem('calmette_staff_directory', JSON.stringify(STAFF_DIRECTORY));
+                populateStaffDatalists();
+            }
+            const rawRecords = Array.isArray(data.records)
+                ? data.records
+                : (Array.isArray(data.patients)
+                    ? data.patients
+                    : (Array.isArray(data.reports) ? data.reports : null));
+
+            if (rawRecords !== null) {
+                sheetSupportsRecords = true;
+                SHEET_PATIENT_RECORDS = rawRecords
+                    .map((r, idx) => normalizePatientRecord(r, 'sheet', idx))
+                    .filter(Boolean);
+                try {
+                    localStorage.setItem('calmette_sheet_records_cache', JSON.stringify(SHEET_PATIENT_RECORDS.slice(0, 500)));
+                } catch (e) {
+                    console.warn("Could not cache sheet records:", e);
+                }
+            } else {
+                sheetSupportsRecords = false;
+            }
+            patientLoadError = '';
+            updateSavedPatientsCount();
+            const modal = document.getElementById('patientLoaderModal');
+            if (modal && !modal.classList.contains('hidden')) {
+                renderPatientRecordsList();
+            }
+        }
+
         async function syncFromGoogleSheet(showFeedback = true) {
             if (!FIXED_GSHEET_URL) {
                 if (showFeedback) {
@@ -1814,27 +2029,14 @@ function doPost(e) {
                 btn.disabled = true;
                 btn.innerHTML = `<i class="fa-solid fa-rotate fa-spin text-[11px]"></i> <span class="hidden sm:inline">Syncing...</span>`;
             }
-            setSheetLoadingBox(true, "Fetching latest templates & staff from Google Sheet...");
+            setSheetLoadingBox(true, "Fetching latest templates, staff & patients...");
 
             try {
                 const data = await fetchSheetDataWithJsonpFallback(FIXED_GSHEET_URL + "?t=" + Date.now());
                 if (data && data.status === "success") {
-                    if (data.templates && Object.keys(data.templates).length > 0) {
-                        PROCEDURE_TEMPLATES = data.templates;
-                        localStorage.setItem('calmette_procedure_templates', JSON.stringify(PROCEDURE_TEMPLATES));
-                        populateProcedureDropdown();
-                    }
-                    if (data.staff) {
-                        STAFF_DIRECTORY = {
-                            operators: data.staff.operators || [],
-                            anesthetists: data.staff.anesthetists || [],
-                            nurses: data.staff.nurses || []
-                        };
-                        localStorage.setItem('calmette_staff_directory', JSON.stringify(STAFF_DIRECTORY));
-                        populateStaffDatalists();
-                    }
+                    applySyncedSheetPayload(data);
                     updatePreview();
-                    if (showFeedback) showToast("Synced latest templates & staff from Google Sheet!", "success");
+                    if (showFeedback) showToast("Synced latest data from Google Sheet!", "success");
                 } else if (showFeedback) {
                     showToast("Could not sync from Google Sheet.", "warning");
                 }
@@ -1850,17 +2052,747 @@ function doPost(e) {
             }
         }
 
-        async function saveToGoogleSheet() {
+        // =========================================================================
+        // 5B. SAVED PATIENT RECORDS (LOAD, SEARCH, LOCAL HISTORY & SHEET MERGE)
+        // =========================================================================
+        function normalizeDateForInput(raw) {
+            if (raw === null || raw === undefined) return '';
+            const str = String(raw).trim();
+            if (!str) return '';
+            const isoMatch = str.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
+            if (isoMatch) {
+                return `${isoMatch[1]}-${isoMatch[2].padStart(2, '0')}-${isoMatch[3].padStart(2, '0')}`;
+            }
+            const frMatch = str.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})/);
+            if (frMatch) {
+                return `${frMatch[3]}-${frMatch[2].padStart(2, '0')}-${frMatch[1].padStart(2, '0')}`;
+            }
+            const parsed = new Date(str);
+            if (!isNaN(parsed.getTime())) {
+                const yyyy = parsed.getFullYear();
+                const mm = String(parsed.getMonth() + 1).padStart(2, '0');
+                const dd = String(parsed.getDate()).padStart(2, '0');
+                return `${yyyy}-${mm}-${dd}`;
+            }
+            return '';
+        }
+
+        function normalizeTimeForInput(raw) {
+            if (raw === null || raw === undefined) return '';
+            const str = String(raw).trim();
+            if (!str) return '';
+            const hmMatch = str.match(/^(\d{1,2})\s*[:hH]\s*(\d{2})/);
+            if (hmMatch) {
+                return `${hmMatch[1].padStart(2, '0')}:${hmMatch[2]}`;
+            }
+            const parsed = new Date(str);
+            if (!isNaN(parsed.getTime())) {
+                return `${String(parsed.getHours()).padStart(2, '0')}:${String(parsed.getMinutes()).padStart(2, '0')}`;
+            }
+            return '';
+        }
+
+        function normalizeSex(raw) {
+            if (!raw) return '';
+            const val = String(raw).trim().toUpperCase();
+            if (val.startsWith('F')) return 'F';
+            if (val.startsWith('M') || val.startsWith('H')) return 'M';
+            return '';
+        }
+
+        function normalizeSurgeryType(raw) {
+            if (!raw) return '';
+            const val = String(raw).trim().toLowerCase();
+            if (val.includes('semi')) return 'Semi-Urgente';
+            if (val.startsWith('urg')) return 'Urgente';
+            if (val.startsWith('elec') || val.startsWith('élec')) return 'Elective';
+            return '';
+        }
+
+        function parseMedicationsSummary(raw) {
+            if (Array.isArray(raw)) {
+                return raw
+                    .map(m => ({
+                        name: String(m && m.name || '').trim(),
+                        usage: String(m && m.usage || '').trim(),
+                        duration: String(m && m.duration || '').trim()
+                    }))
+                    .filter(m => m.name || m.usage || m.duration);
+            }
+            if (!raw) return [];
+            return String(raw)
+                .split('|')
+                .map(chunk => chunk.trim().replace(/^\d+\.\s*/, ''))
+                .filter(Boolean)
+                .map(entry => {
+                    const match = entry.match(/^(.*?)\s*\((.*)\)\s*$/);
+                    if (match) {
+                        const inner = match[2];
+                        const sepIdx = inner.indexOf(' - ');
+                        const usage = sepIdx !== -1 ? inner.slice(0, sepIdx).trim() : inner.trim();
+                        const duration = sepIdx !== -1 ? inner.slice(sepIdx + 3).trim() : '';
+                        return { name: match[1].trim(), usage, duration };
+                    }
+                    return { name: entry, usage: '', duration: '' };
+                })
+                .filter(m => m.name || m.usage || m.duration);
+        }
+
+        function normalizePatientRecord(raw, source, fallbackIdx = 0) {
+            if (!raw || typeof raw !== 'object') return null;
+            const pick = (...keys) => {
+                for (const k of keys) {
+                    if (raw[k] !== undefined && raw[k] !== null && String(raw[k]).trim() !== '') {
+                        return String(raw[k]).trim();
+                    }
+                }
+                return '';
+            };
+
+            const refNumber = pick('refNumber', 'Ref No', 'ref_no', 'ref');
+            const patientId = pick('patientId', 'Patient ID / HN', 'patient_id', 'hn', 'HN');
+            const patientName = pick('patientName', 'Patient', 'patient_name', 'name');
+            const opDateISO = normalizeDateForInput(raw.opDateISO || raw.opDate || raw['Op Date'] || '');
+            const opTime = normalizeTimeForInput(raw.opTime || raw['Time'] || '');
+            const diagPre = pick('diagPre', 'Pre-Op Diag', 'preOpDiag');
+            const diagPer = pick('diagPer', 'Intra-Op Diag', 'intraOpDiag');
+            const indication = pick('indication', 'Indication');
+            const techniqueText = pick('techniqueText', 'Technique & Conclusion', 'technique');
+
+            if (!patientName && !patientId && !refNumber && !diagPre && !indication && !techniqueText) {
+                return null;
+            }
+
+            const meds = Array.isArray(raw.meds)
+                ? parseMedicationsSummary(raw.meds)
+                : (Array.isArray(raw.medications)
+                    ? parseMedicationsSummary(raw.medications)
+                    : parseMedicationsSummary(raw.medicationsSummary || raw['Medications'] || ''));
+
+            const savedAt = pick('savedAt', 'timestamp', 'Timestamp');
+            const durationRaw = pick('duration', 'Duration (min)');
+            const bloodLossRaw = raw.bloodLoss !== undefined && raw.bloodLoss !== null
+                ? String(raw.bloodLoss).trim()
+                : (raw['Blood Loss (ml)'] !== undefined && raw['Blood Loss (ml)'] !== null ? String(raw['Blood Loss (ml)']).trim() : '');
+
+            return {
+                id: pick('id') || `${source}_${fallbackIdx}_${refNumber || patientId || patientName}`,
+                source,
+                savedAt,
+                refNumber,
+                patientId,
+                opDateISO,
+                opTime,
+                patientName,
+                patientAge: pick('patientAge', 'Age', 'age'),
+                patientSex: normalizeSex(pick('patientSex', 'Sex', 'sex')),
+                nombreK: pick('nombreK', 'K-Number', 'kNumber'),
+                diagPre,
+                diagPer,
+                indication,
+                surgeryType: normalizeSurgeryType(pick('surgeryType', 'Surgery Type')),
+                duration: durationRaw,
+                anesthesia: pick('anesthesia', 'Anesthesia'),
+                bloodLoss: bloodLossRaw,
+                surgeon: pick('surgeon', 'Operator'),
+                surgAssist: pick('surgAssist', 'Op Assist'),
+                anesthetist: pick('anesthetist', 'Anesthetist'),
+                anesthAssist: pick('anesthAssist', 'Anesth Assist'),
+                scrubNurse: pick('scrubNurse', 'Scrub Nurse'),
+                circulatingNurse: pick('circulatingNurse', 'Circulating Nurse'),
+                techniqueText,
+                materialInserted: pick('materialInserted', 'Material'),
+                bilansPerOp: pick('bilansPerOp', 'Labs'),
+                imagesText: pick('imagesText', 'Images'),
+                instrumentsCount: pick('instrumentsCount', 'Gauze Count'),
+                complicationsPred: pick('complicationsPred', 'Predicted Complications'),
+                meds,
+                pacsExtraFindings: pick('pacsExtraFindings', 'PACS Findings'),
+                templateKey: pick('templateKey', 'Template Key'),
+                consentSignatory: pick('consentSignatory', 'Signatory Mode') === 'representative' ? 'representative' : 'patient',
+                repName: pick('repName', 'Rep Name'),
+                repRelation: pick('repRelation', 'Rep Relation'),
+                repReason: pick('repReason', 'Rep Reason'),
+                consent: raw.consent && typeof raw.consent === 'object' ? {
+                    title: String(raw.consent.title || ''),
+                    nature: String(raw.consent.nature || ''),
+                    benefits: String(raw.consent.benefits || ''),
+                    risks: String(raw.consent.risks || '')
+                } : null
+            };
+        }
+
+        function getRecordFingerprint(rec) {
+            return [
+                rec.refNumber,
+                rec.patientId,
+                rec.patientName,
+                rec.opDateISO,
+                rec.opTime,
+                rec.indication
+            ].map(v => String(v || '').trim().toLowerCase()).join('|');
+        }
+
+        function getRecordSortKey(rec) {
+            if (rec.opDateISO) {
+                return `${rec.opDateISO}T${rec.opTime || '00:00'}`;
+            }
+            if (rec.savedAt) {
+                const d = new Date(rec.savedAt);
+                if (!isNaN(d.getTime())) return d.toISOString();
+            }
+            return '';
+        }
+
+        function getMergedPatientRecords() {
+            const byFingerprint = new Map();
+            const merged = [];
+
+            SHEET_PATIENT_RECORDS.forEach((raw, idx) => {
+                const rec = normalizePatientRecord(raw, 'sheet', idx);
+                if (!rec) return;
+                const fp = getRecordFingerprint(rec);
+                if (!byFingerprint.has(fp)) {
+                    byFingerprint.set(fp, rec);
+                    merged.push(rec);
+                }
+            });
+
+            LOCAL_PATIENT_RECORDS.forEach((raw, idx) => {
+                const rec = normalizePatientRecord(raw, 'local', idx);
+                if (!rec) return;
+                const fp = getRecordFingerprint(rec);
+                const existing = byFingerprint.get(fp);
+                if (existing) {
+                    if (!existing.pacsExtraFindings && rec.pacsExtraFindings) existing.pacsExtraFindings = rec.pacsExtraFindings;
+                    if (!existing.templateKey && rec.templateKey) existing.templateKey = rec.templateKey;
+                    if (!existing.consent && rec.consent) existing.consent = rec.consent;
+                    if (!existing.meds.length && rec.meds.length) existing.meds = rec.meds;
+                    if (existing.consentSignatory === 'patient' && rec.consentSignatory === 'representative') {
+                        existing.consentSignatory = rec.consentSignatory;
+                        existing.repName = rec.repName;
+                        existing.repRelation = rec.repRelation;
+                        existing.repReason = rec.repReason;
+                    }
+                    if (!existing.savedAt && rec.savedAt) existing.savedAt = rec.savedAt;
+                    existing.localId = rec.id;
+                } else {
+                    byFingerprint.set(fp, rec);
+                    merged.push(rec);
+                }
+            });
+
+            merged.sort((a, b) => {
+                const ka = getRecordSortKey(a);
+                const kb = getRecordSortKey(b);
+                if (ka !== kb) return kb.localeCompare(ka);
+                return String(b.savedAt || '').localeCompare(String(a.savedAt || ''));
+            });
+
+            return merged;
+        }
+
+        function updateSavedPatientsCount() {
+            const badge = document.getElementById('savedPatientsCount');
+            if (!badge) return;
+            const total = getMergedPatientRecords().length;
+            badge.textContent = total > 0 ? `(${total})` : '';
+        }
+
+        function savePatientRecordLocally(payload) {
+            let recordId = `local_${Date.now()}`;
+            if (activeLoadedRecordId && String(activeLoadedRecordId).startsWith('local_')) {
+                const prev = LOCAL_PATIENT_RECORDS.find(r => r.id === activeLoadedRecordId);
+                if (prev) {
+                    const sameName = String(prev.patientName || '').trim().toLowerCase() === String(payload.patientName || '').trim().toLowerCase();
+                    const sameRef = String(prev.refNumber || '').trim().toLowerCase() === String(payload.refNumber || '').trim().toLowerCase();
+                    const sameHn = String(prev.patientId || '').trim().toLowerCase() === String(payload.patientId || '').trim().toLowerCase();
+                    if ((payload.patientName && sameName) || (!payload.patientName && (sameRef || sameHn))) {
+                        recordId = activeLoadedRecordId;
+                    }
+                }
+            }
+
+            const snapshot = normalizePatientRecord({
+                ...payload,
+                id: recordId,
+                opDateISO: document.getElementById('opDate').value,
+                meds: medications.map(m => ({ ...m })),
+                savedAt: new Date().toISOString(),
+                consent: {
+                    title: document.getElementById('c_procedureTitle')?.textContent || '',
+                    nature: document.getElementById('c_natureText')?.textContent || '',
+                    benefits: document.getElementById('c_benefitsText')?.textContent || '',
+                    risks: document.getElementById('c_risksText')?.textContent || ''
+                }
+            }, 'local');
+
+            if (!snapshot) return;
+
+            const fp = getRecordFingerprint(snapshot);
+            LOCAL_PATIENT_RECORDS = LOCAL_PATIENT_RECORDS.filter(r => {
+                if (r.id === snapshot.id) return false;
+                const norm = normalizePatientRecord(r, 'local');
+                return !norm || getRecordFingerprint(norm) !== fp;
+            });
+            LOCAL_PATIENT_RECORDS.unshift(snapshot);
+            if (LOCAL_PATIENT_RECORDS.length > 300) {
+                LOCAL_PATIENT_RECORDS = LOCAL_PATIENT_RECORDS.slice(0, 300);
+            }
+            activeLoadedRecordId = snapshot.id;
+
+            try {
+                localStorage.setItem('calmette_patient_records', JSON.stringify(LOCAL_PATIENT_RECORDS));
+            } catch (e) {
+                console.warn("Could not store local patient record:", e);
+            }
+            updateSavedPatientsCount();
+            const modal = document.getElementById('patientLoaderModal');
+            if (modal && !modal.classList.contains('hidden')) {
+                renderPatientRecordsList();
+            }
+        }
+
+        function deleteLocalPatientRecord(recordId) {
+            LOCAL_PATIENT_RECORDS = LOCAL_PATIENT_RECORDS.filter(r => r.id !== recordId);
+            if (activeLoadedRecordId === recordId) activeLoadedRecordId = null;
+            pendingDeleteRecordId = null;
+            try {
+                localStorage.setItem('calmette_patient_records', JSON.stringify(LOCAL_PATIENT_RECORDS));
+            } catch (e) {
+                console.warn("Could not update local patient records:", e);
+            }
+            updateSavedPatientsCount();
+            renderPatientRecordsList();
+            showToast('Removed from local history.', 'info');
+        }
+
+        function openPatientLoader() {
+            const modal = document.getElementById('patientLoaderModal');
+            if (!modal) return;
+            pendingDeleteRecordId = null;
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+            renderPatientRecordsList();
+
+            const searchEl = document.getElementById('patientSearchInput');
+            if (searchEl) {
+                setTimeout(() => searchEl.focus(), 40);
+            }
+
+            if (sheetSupportsRecords === null && !isRefreshingPatients && FIXED_GSHEET_URL) {
+                refreshPatientRecordsFromSheet(false);
+            }
+        }
+
+        function closePatientLoader() {
+            const modal = document.getElementById('patientLoaderModal');
+            if (!modal) return;
+            modal.classList.add('hidden');
+            modal.classList.remove('flex');
+            pendingDeleteRecordId = null;
+        }
+
+        function setPatientSourceFilter(src) {
+            patientSourceFilter = src;
+            const map = {
+                all: document.getElementById('filterSrcAll'),
+                sheet: document.getElementById('filterSrcSheet'),
+                local: document.getElementById('filterSrcLocal')
+            };
+            const activeCls = 'px-3 py-1.5 rounded-md bg-sky-600 text-white transition-colors whitespace-nowrap';
+            const inactiveCls = 'px-3 py-1.5 rounded-md text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white transition-colors whitespace-nowrap';
+            Object.keys(map).forEach(k => {
+                if (map[k]) map[k].className = k === src ? activeCls : inactiveCls;
+            });
+            renderPatientRecordsList();
+        }
+
+        function clearPatientSearch() {
+            const searchEl = document.getElementById('patientSearchInput');
+            if (searchEl) {
+                searchEl.value = '';
+                searchEl.focus();
+            }
+            patientSourceFilter = 'all';
+            setPatientSourceFilter('all');
+        }
+
+        async function refreshPatientRecordsFromSheet(showFeedback = true) {
             if (!FIXED_GSHEET_URL) {
-                openSheetModal();
-                showToast("Configure your Google Apps Script Web App URL to save.", "info");
+                if (showFeedback) {
+                    closePatientLoader();
+                    openSheetModal();
+                    showToast("Configure your Google Apps Script Web App URL to sync.", "info");
+                }
                 return;
             }
-            const btn = document.getElementById('btnSaveSheet');
-            const originalHtml = btn.innerHTML;
-            btn.disabled = true;
-            btn.innerHTML = `<i class="fa-solid fa-spinner fa-spin text-[11px]"></i> <span class="hidden sm:inline">Saving...</span>`;
+            if (isRefreshingPatients) return;
+            isRefreshingPatients = true;
+            patientLoadError = '';
 
+            const btn = document.getElementById('btnRefreshPatients');
+            const origHtml = btn ? btn.innerHTML : '';
+            if (btn) {
+                btn.disabled = true;
+                btn.innerHTML = `<i class="fa-solid fa-rotate fa-spin text-[11px]"></i> <span>Refreshing...</span>`;
+            }
+            renderPatientRecordsList();
+
+            try {
+                const data = await fetchSheetDataWithJsonpFallback(FIXED_GSHEET_URL + "?t=" + Date.now());
+                if (data && data.status === "success") {
+                    applySyncedSheetPayload(data);
+                    if (showFeedback) {
+                        if (sheetSupportsRecords) {
+                            showToast(`Loaded ${SHEET_PATIENT_RECORDS.length} record${SHEET_PATIENT_RECORDS.length === 1 ? '' : 's'} from Google Sheet.`, "success");
+                        } else {
+                            showToast("Connected, but your Apps Script needs updating to return past rows.", "warning");
+                        }
+                    }
+                } else {
+                    patientLoadError = "Could not load records from Google Sheet.";
+                    if (showFeedback) showToast(patientLoadError, "warning");
+                }
+            } catch (err) {
+                console.warn("Patient refresh notice:", err.message || err);
+                patientLoadError = "Could not reach Google Sheet.";
+                if (showFeedback) showToast(patientLoadError, "warning");
+            } finally {
+                isRefreshingPatients = false;
+                if (btn) {
+                    btn.disabled = false;
+                    btn.innerHTML = origHtml;
+                }
+                renderPatientRecordsList();
+            }
+        }
+
+        function renderPatientRecordsList() {
+            const container = document.getElementById('patientRecordsContainer');
+            const metaEl = document.getElementById('patientRecordsMeta');
+            const errInlineEl = document.getElementById('patientRecordsErrorInline');
+            const noticeEl = document.getElementById('patientSheetNotice');
+            const searchEl = document.getElementById('patientSearchInput');
+            const clearBtn = document.getElementById('btnClearPatientSearch');
+            if (!container) return;
+
+            const query = (searchEl ? searchEl.value : '').trim().toLowerCase();
+            if (clearBtn) {
+                clearBtn.classList.toggle('hidden', !query);
+                clearBtn.classList.toggle('flex', Boolean(query));
+            }
+            if (noticeEl) {
+                noticeEl.classList.toggle('hidden', sheetSupportsRecords !== false);
+            }
+
+            const allRecords = getMergedPatientRecords();
+            const filtered = allRecords.filter(rec => {
+                if (patientSourceFilter !== 'all' && rec.source !== patientSourceFilter) return false;
+                if (!query) return true;
+                const haystack = [
+                    rec.patientName,
+                    rec.patientId,
+                    rec.refNumber,
+                    rec.diagPre,
+                    rec.diagPer,
+                    rec.indication,
+                    rec.surgeon,
+                    rec.opDateISO,
+                    formatFrenchDate(rec.opDateISO)
+                ].join(' ').toLowerCase();
+                return haystack.includes(query);
+            });
+
+            if (metaEl) {
+                if (query || patientSourceFilter !== 'all') {
+                    metaEl.textContent = `${filtered.length} of ${allRecords.length} record${allRecords.length === 1 ? '' : 's'}`;
+                } else {
+                    metaEl.textContent = `${allRecords.length} record${allRecords.length === 1 ? '' : 's'}`;
+                }
+            }
+
+            if (errInlineEl) {
+                const showInlineErr = Boolean(patientLoadError) && allRecords.length > 0;
+                errInlineEl.textContent = patientLoadError;
+                errInlineEl.classList.toggle('hidden', !showInlineErr);
+            }
+
+            container.innerHTML = '';
+
+            if (isRefreshingPatients && allRecords.length === 0) {
+                for (let i = 0; i < 4; i++) {
+                    const skel = document.createElement('div');
+                    skel.className = 'px-6 py-4 flex items-center justify-between gap-4 animate-pulse';
+                    skel.innerHTML = `
+                        <div class="flex-1 space-y-2">
+                            <div class="h-4 bg-slate-200 dark:bg-slate-800 rounded w-48"></div>
+                            <div class="h-3 bg-slate-200 dark:bg-slate-800 rounded w-80 max-w-full"></div>
+                            <div class="h-3 bg-slate-200 dark:bg-slate-800 rounded w-36"></div>
+                        </div>
+                        <div class="h-9 w-16 bg-slate-200 dark:bg-slate-800 rounded-lg shrink-0"></div>
+                    `;
+                    container.appendChild(skel);
+                }
+                return;
+            }
+
+            if (patientLoadError && allRecords.length === 0) {
+                const errBox = document.createElement('div');
+                errBox.className = 'px-6 py-12 text-center space-y-3';
+                errBox.innerHTML = `
+                    <i class="fa-solid fa-triangle-exclamation text-amber-500 text-xl"></i>
+                    <div class="space-y-1">
+                        <div class="text-sm font-semibold text-slate-900 dark:text-slate-100">${escapeHtml(patientLoadError)}</div>
+                        <p class="text-xs text-slate-500 dark:text-slate-400 max-w-md mx-auto">Check your network or Google Apps Script deployment, then try refreshing again.</p>
+                    </div>
+                    <div class="flex items-center justify-center gap-3 pt-1">
+                        <button type="button" onclick="refreshPatientRecordsFromSheet(true)" class="h-9 px-4 rounded-lg text-xs font-semibold bg-sky-600 hover:bg-sky-500 text-white transition-colors">Retry</button>
+                        <button type="button" onclick="closePatientLoader(); openSheetModal();" class="text-xs text-slate-600 dark:text-slate-300 hover:underline underline-offset-4">Google Sheet Endpoint</button>
+                    </div>
+                `;
+                container.appendChild(errBox);
+                return;
+            }
+
+            if (allRecords.length === 0) {
+                const empty = document.createElement('div');
+                empty.className = 'px-6 py-12 text-center space-y-3';
+                empty.innerHTML = `
+                    <i class="fa-regular fa-folder-open text-slate-400 dark:text-slate-600 text-2xl"></i>
+                    <div class="space-y-1">
+                        <div class="text-sm font-semibold text-slate-900 dark:text-slate-100">No saved patients yet</div>
+                        <p class="text-xs text-slate-500 dark:text-slate-400 max-w-md mx-auto">Save a report to store it in local history and your Google Sheet, or refresh to pull existing rows from your spreadsheet.</p>
+                    </div>
+                    <div class="flex items-center justify-center gap-3 pt-1">
+                        <button type="button" onclick="refreshPatientRecordsFromSheet(true)" class="h-9 px-4 rounded-lg text-xs font-semibold bg-sky-600 hover:bg-sky-500 text-white transition-colors">Refresh from Sheet</button>
+                        <button type="button" onclick="closePatientLoader()" class="text-xs text-slate-600 dark:text-slate-300 hover:underline underline-offset-4">Back to Form</button>
+                    </div>
+                `;
+                container.appendChild(empty);
+                return;
+            }
+
+            if (filtered.length === 0) {
+                const noMatch = document.createElement('div');
+                noMatch.className = 'px-6 py-12 text-center space-y-3';
+                noMatch.innerHTML = `
+                    <i class="fa-solid fa-magnifying-glass text-slate-400 dark:text-slate-600 text-xl"></i>
+                    <div class="space-y-1">
+                        <div class="text-sm font-semibold text-slate-900 dark:text-slate-100">No matching patients</div>
+                        <p class="text-xs text-slate-500 dark:text-slate-400">Try a different name, ID / HN, reference number, diagnosis, or filter.</p>
+                    </div>
+                    <button type="button" onclick="clearPatientSearch()" class="h-9 px-4 rounded-lg text-xs font-medium app-surface-elevated border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:border-slate-400 transition-colors">Clear Filters</button>
+                `;
+                container.appendChild(noMatch);
+                return;
+            }
+
+            filtered.forEach(rec => {
+                const row = document.createElement('div');
+                row.className = 'px-6 py-3.5 flex items-center justify-between gap-4 hover:bg-slate-50 dark:hover:bg-slate-800/40 transition-colors';
+
+                const info = document.createElement('div');
+                info.className = 'min-w-0 flex-1 space-y-1';
+
+                const topParts = [];
+                const demo = [rec.patientAge, rec.patientSex].filter(Boolean).join(' / ');
+                if (demo) topParts.push(demo);
+                if (rec.patientId) topParts.push(`HN ${rec.patientId}`);
+                if (rec.refNumber) topParts.push(`Ref ${rec.refNumber}`);
+
+                const topLine = document.createElement('div');
+                topLine.className = 'flex items-baseline gap-2 min-w-0 flex-wrap';
+
+                const nameSpan = document.createElement('span');
+                nameSpan.className = 'font-semibold text-sm text-slate-900 dark:text-slate-100 uppercase truncate';
+                nameSpan.textContent = rec.patientName || 'Unnamed Patient';
+                topLine.appendChild(nameSpan);
+
+                if (topParts.length > 0) {
+                    const idSpan = document.createElement('span');
+                    idSpan.className = 'text-xs text-slate-500 dark:text-slate-400 tabular-nums truncate';
+                    idSpan.textContent = topParts.join(' · ');
+                    topLine.appendChild(idSpan);
+                }
+
+                const summaryLine = document.createElement('div');
+                const clinicalSummary = [rec.indication, rec.diagPre].filter(Boolean).join(' — ');
+                summaryLine.className = clinicalSummary
+                    ? 'text-xs text-slate-600 dark:text-slate-300 truncate'
+                    : 'text-xs text-slate-400 dark:text-slate-500 truncate';
+                summaryLine.textContent = clinicalSummary || 'No procedure or diagnosis recorded';
+
+                const metaLine = document.createElement('div');
+                metaLine.className = 'flex items-center gap-2 flex-wrap text-[11px] text-slate-500 dark:text-slate-400 tabular-nums';
+
+                const dateLabel = rec.opDateISO
+                    ? (rec.opTime ? `${formatFrenchDate(rec.opDateISO)} ${rec.opTime}` : formatFrenchDate(rec.opDateISO))
+                    : (rec.savedAt ? formatFrenchDate(normalizeDateForInput(rec.savedAt)) : '');
+                if (dateLabel) {
+                    const dSpan = document.createElement('span');
+                    dSpan.textContent = dateLabel;
+                    metaLine.appendChild(dSpan);
+                }
+                if (rec.surgeon) {
+                    if (metaLine.childNodes.length) {
+                        const sep = document.createElement('span');
+                        sep.setAttribute('aria-hidden', 'true');
+                        sep.textContent = '·';
+                        metaLine.appendChild(sep);
+                    }
+                    const sSpan = document.createElement('span');
+                    sSpan.className = 'truncate max-w-[200px]';
+                    sSpan.textContent = rec.surgeon;
+                    metaLine.appendChild(sSpan);
+                }
+                if (metaLine.childNodes.length) {
+                    const sep = document.createElement('span');
+                    sep.setAttribute('aria-hidden', 'true');
+                    sep.textContent = '·';
+                    metaLine.appendChild(sep);
+                }
+                const srcSpan = document.createElement('span');
+                srcSpan.className = rec.source === 'sheet'
+                    ? 'text-emerald-700 dark:text-emerald-400 font-medium'
+                    : 'text-slate-500 dark:text-slate-400';
+                srcSpan.textContent = rec.source === 'sheet' ? 'Google Sheet' : 'Saved locally';
+                metaLine.appendChild(srcSpan);
+
+                info.appendChild(topLine);
+                info.appendChild(summaryLine);
+                info.appendChild(metaLine);
+
+                const actions = document.createElement('div');
+                actions.className = 'flex items-center gap-2 shrink-0';
+
+                if (rec.source === 'local') {
+                    const isConfirming = pendingDeleteRecordId === rec.id;
+                    const delBtn = document.createElement('button');
+                    delBtn.type = 'button';
+                    if (isConfirming) {
+                        delBtn.className = 'h-10 sm:h-9 px-2.5 rounded-lg text-xs font-semibold bg-rose-600 hover:bg-rose-500 text-white transition-colors whitespace-nowrap';
+                        delBtn.textContent = 'Remove?';
+                        delBtn.onclick = () => deleteLocalPatientRecord(rec.id);
+                    } else {
+                        delBtn.className = 'w-10 h-10 sm:w-9 sm:h-9 rounded-lg flex items-center justify-center text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-slate-200/60 dark:hover:bg-slate-800 transition-colors';
+                        delBtn.title = 'Remove from local history';
+                        delBtn.setAttribute('aria-label', 'Remove from local history');
+                        delBtn.innerHTML = '<i class="fa-solid fa-trash text-xs"></i>';
+                        delBtn.onclick = () => {
+                            pendingDeleteRecordId = rec.id;
+                            if (pendingDeleteTimer) clearTimeout(pendingDeleteTimer);
+                            pendingDeleteTimer = setTimeout(() => {
+                                if (pendingDeleteRecordId === rec.id) {
+                                    pendingDeleteRecordId = null;
+                                    renderPatientRecordsList();
+                                }
+                            }, 3500);
+                            renderPatientRecordsList();
+                        };
+                    }
+                    actions.appendChild(delBtn);
+                }
+
+                const loadBtn = document.createElement('button');
+                loadBtn.type = 'button';
+                loadBtn.className = 'h-10 sm:h-9 px-4 rounded-lg text-xs font-semibold bg-sky-600 hover:bg-sky-500 text-white transition-colors whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500';
+                loadBtn.textContent = 'Load';
+                loadBtn.onclick = () => loadPatientRecord(rec);
+                actions.appendChild(loadBtn);
+
+                row.appendChild(info);
+                row.appendChild(actions);
+                container.appendChild(row);
+            });
+        }
+
+        function loadPatientRecord(rec) {
+            if (!rec) return;
+            const setVal = (id, val) => {
+                const el = document.getElementById(id);
+                if (el) el.value = val !== undefined && val !== null ? String(val) : '';
+            };
+
+            setVal('refNumber', rec.refNumber);
+            setVal('patientId', rec.patientId);
+            setVal('nombreK', rec.nombreK);
+            setVal('opDate', rec.opDateISO);
+            setVal('opTime', rec.opTime);
+            setVal('patientName', rec.patientName);
+            setVal('patientAge', rec.patientAge);
+            setVal('patientSex', rec.patientSex);
+
+            setVal('repName', rec.repName);
+            setVal('repRelation', rec.repRelation);
+            if (rec.repReason) {
+                const repReasonEl = document.getElementById('repReason');
+                if (repReasonEl && Array.from(repReasonEl.options).some(o => o.value === rec.repReason)) {
+                    repReasonEl.value = rec.repReason;
+                }
+            }
+
+            setVal('diagPre', rec.diagPre);
+            setVal('diagPer', rec.diagPer);
+            setVal('indication', rec.indication);
+            setVal('surgeryType', rec.surgeryType);
+            setVal('duration', rec.duration);
+            setVal('anesthesia', rec.anesthesia);
+            setVal('bloodLoss', rec.bloodLoss);
+
+            setVal('surgeon', rec.surgeon);
+            setVal('surgAssist', rec.surgAssist);
+            setVal('anesthetist', rec.anesthetist);
+            setVal('anesthAssist', rec.anesthAssist);
+            setVal('scrubNurse', rec.scrubNurse);
+            setVal('circulatingNurse', rec.circulatingNurse);
+
+            setVal('techniqueText', rec.techniqueText);
+            setVal('materialInserted', rec.materialInserted);
+            setVal('bilansPerOp', rec.bilansPerOp);
+            setVal('imagesText', rec.imagesText);
+            setVal('instrumentsCount', rec.instrumentsCount);
+            setVal('complicationsPred', rec.complicationsPred);
+            setVal('pacsExtraFindings', rec.pacsExtraFindings);
+
+            medications = Array.isArray(rec.meds)
+                ? rec.meds.map(m => ({ name: m.name || '', usage: m.usage || '', duration: m.duration || '' }))
+                : [];
+            renderMedications();
+
+            const tplSelect = document.getElementById('procedureTemplate');
+            if (tplSelect && rec.templateKey && PROCEDURE_TEMPLATES[rec.templateKey]) {
+                tplSelect.value = rec.templateKey;
+                applyConsentFromTemplate(PROCEDURE_TEMPLATES[rec.templateKey]);
+            } else {
+                if (tplSelect) tplSelect.value = '';
+                const natureEl = document.getElementById('c_natureText');
+                const benefitsEl = document.getElementById('c_benefitsText');
+                const risksEl = document.getElementById('c_risksText');
+                if (rec.consent) {
+                    if (natureEl) natureEl.textContent = rec.consent.nature || '';
+                    if (benefitsEl) benefitsEl.textContent = rec.consent.benefits || '';
+                    if (risksEl) risksEl.textContent = rec.consent.risks || '';
+                } else {
+                    if (natureEl) natureEl.textContent = '';
+                    if (benefitsEl) benefitsEl.textContent = '';
+                    if (risksEl) risksEl.textContent = '';
+                }
+            }
+
+            const secPatient = document.getElementById('secPatient');
+            if (secPatient) secPatient.classList.remove('section-collapsed');
+
+            activeLoadedRecordId = rec.localId || rec.id;
+            setSignatoryMode(rec.consentSignatory === 'representative' ? 'representative' : 'patient');
+            updatePreview();
+            closePatientLoader();
+
+            const label = rec.patientName || rec.refNumber || rec.patientId || 'record';
+            showToast(`Loaded patient "${label}".`, 'success');
+        }
+
+        async function saveToGoogleSheet() {
             const medsSummary = medications
                 .filter(m => m.name.trim() !== "")
                 .map((m, i) => `${i + 1}. ${m.name} (${m.usage} - ${m.duration})`)
@@ -1894,8 +2826,26 @@ function doPost(e) {
                 imagesText: document.getElementById('imagesText').value,
                 instrumentsCount: document.getElementById('instrumentsCount').value,
                 complicationsPred: document.getElementById('complicationsPred').value,
-                medicationsSummary: medsSummary
+                medicationsSummary: medsSummary,
+                pacsExtraFindings: document.getElementById('pacsExtraFindings').value,
+                templateKey: document.getElementById('procedureTemplate')?.value || '',
+                consentSignatory: document.getElementById('consentSignatory').value,
+                repName: document.getElementById('repName').value,
+                repRelation: document.getElementById('repRelation').value,
+                repReason: document.getElementById('repReason').value
             };
+
+            savePatientRecordLocally(payload);
+
+            if (!FIXED_GSHEET_URL) {
+                openSheetModal();
+                showToast("Saved locally. Configure your Google Apps Script URL to sync.", "info");
+                return;
+            }
+            const btn = document.getElementById('btnSaveSheet');
+            const originalHtml = btn.innerHTML;
+            btn.disabled = true;
+            btn.innerHTML = `<i class="fa-solid fa-spinner fa-spin text-[11px]"></i> <span class="hidden sm:inline">Saving...</span>`;
 
             try {
                 await fetch(FIXED_GSHEET_URL, {
@@ -1907,7 +2857,7 @@ function doPost(e) {
                 showToast("Compte-rendu enregistré dans Google Sheets !", "success");
             } catch (error) {
                 console.error("Erreur Google Sheet:", error);
-                showToast("Erreur de connexion avec Google Sheets.", "error");
+                showToast("Saved locally, but could not reach Google Sheets.", "warning");
             } finally {
                 btn.disabled = false;
                 btn.innerHTML = originalHtml;
@@ -2141,6 +3091,7 @@ function doPost(e) {
 
             populateProcedureDropdown();
             populateStaffDatalists();
+            updateSavedPatientsCount();
 
             renderMedications();
             setSignatoryMode('patient');
@@ -2153,6 +3104,7 @@ function doPost(e) {
                     e.preventDefault();
                     saveToGoogleSheet();
                 } else if (e.key === 'Escape') {
+                    closePatientLoader();
                     closeProcedureManager();
                     closeSheetModal();
                 }
